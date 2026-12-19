@@ -1,0 +1,46 @@
+package org.glassreader
+
+import java.io.File
+import java.nio.file.Files
+
+/** Walks shared storage and collects every supported document. Runs fully offline. */
+object FileScanner {
+    private val skipAtRoot = setOf("android", "lost.dir")
+    private const val MAX_DOCS = 50_000
+
+    fun scan(
+        root: File,
+        onBatch: (List<DocItem>) -> Unit,
+        isActive: () -> Boolean
+    ): List<DocItem> {
+        val out = ArrayList<DocItem>()
+        val stack = ArrayDeque<File>()
+        stack.add(root)
+        var sinceEmit = 0
+        while (stack.isNotEmpty() && isActive() && out.size < MAX_DOCS) {
+            val dir = stack.removeLast()
+            val kids = dir.listFiles() ?: continue
+            for (f in kids) {
+                val n = f.name
+                if (n.startsWith(".")) continue
+                if (f.isDirectory) {
+                    if (dir == root && n.lowercase() in skipAtRoot) continue
+                    if (Files.isSymbolicLink(f.toPath())) continue
+                    stack.add(f)
+                } else {
+                    val t = DocType.fromName(n) ?: continue
+                    if (t == DocType.IMAGE) continue // photos are opened on demand, not listed
+                    val len = f.length()
+                    if (len <= 0L) continue
+                    out.add(DocItem(f.absolutePath, null, n, len, f.lastModified(), t))
+                    sinceEmit++
+                    if (sinceEmit >= 250) {
+                        sinceEmit = 0
+                        onBatch(out.toList())
+                    }
+                }
+            }
+        }
+        return out
+    }
+}
