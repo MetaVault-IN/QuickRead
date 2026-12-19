@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -128,17 +129,7 @@ fun navBottom(): Dp = WindowInsets.navigationBars.asPaddingValues().calculateBot
 @Composable
 fun AmbientBackground(modifier: Modifier = Modifier) {
     val g = G
-    val t = rememberInfiniteTransition(label = "orbs")
-    val a by t.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(24000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "a"
-    )
-    val b by t.animateFloat(
-        initialValue = 1f, targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(31000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "b"
-    )
+    // Drawn once and never animated: no endless GPU work, so it saves battery.
     Canvas(
         modifier
             .fillMaxSize()
@@ -153,13 +144,14 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
                 center = Offset(cx, cy)
             )
         }
-        orb(g.orbs[0], w * (0.10f + 0.55f * a), h * (0.12f + 0.12f * b), w * 0.95f)
-        orb(g.orbs[1], w * (0.95f - 0.55f * b), h * (0.48f + 0.10f * a), w * 0.85f)
-        orb(g.orbs[2], w * (0.20f + 0.45f * b), h * (0.92f - 0.12f * a), w * 0.90f)
+        val base = minOf(w, h * 0.8f)
+        orb(g.orbs[0], w * 0.25f, h * 0.14f, base * 0.95f)
+        orb(g.orbs[1], w * 0.88f, h * 0.52f, base * 0.85f)
+        orb(g.orbs[2], w * 0.30f, h * 0.90f, base * 0.90f)
     }
 }
 
-/** Translucent "liquid glass" surface: tinted fill, specular highlight and a light-catching rim. */
+/** Translucent frosted surface: tinted fill, soft highlight and a light-catching rim. */
 fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp)): Modifier = composed {
     val g = G
     this
@@ -299,4 +291,18 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
             }
         }
     }
+}
+
+/** Stylish fonts that are already built into Android, so they add zero storage. */
+object Fonts {
+    /** Handwriting / script look for the brand name. */
+    val Script: FontFamily = FontFamily.Cursive
+
+    /** Bold condensed headings. */
+    val Display: FontFamily = FontFamily(
+        android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+    )
+
+    /** Elegant serif for reading documents. */
+    val Reading: FontFamily = FontFamily.Serif
 }

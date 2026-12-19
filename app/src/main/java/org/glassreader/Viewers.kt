@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -61,7 +62,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-fun ViewerScreen(doc: DocItem, vm: AppViewModel) {
+private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
     BackHandler { vm.close() }
     val g = G
     var textSp by rememberSaveable(doc.key) { mutableStateOf(15) }
@@ -312,5 +313,15 @@ fun ImageViewer(doc: DocItem) {
                     translationY = offset.y
                 }
         )
+    }
+}
+
+/** On tablets the reader stays a comfortable width and is centered. */
+@Composable
+fun ViewerScreen(doc: DocItem, vm: AppViewModel) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = 900.dp).fillMaxSize()) {
+            ViewerContent(doc, vm)
+        }
     }
 }

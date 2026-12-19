@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.io.File
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
@@ -23,16 +24,51 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val message = MutableStateFlow<String?>(null)
 
     private var job: Job? = null
-    private var scannedOnce = false
+
+    @Volatile
+    private var cacheLoaded = false
+
+    @Volatile
+    private var autoChecked = false
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            cleanTemp()
+            val cached = IndexCache.load(getApplication<Application>())
+            if (cached.isNotEmpty()) docs.value = cached
+            cacheLoaded = true
+            maybeScan()
+        }
+    }
+
+    /** Removes leftovers from opened documents so the app never keeps extra storage. */
+    private fun cleanTemp() {
+        val cache = getApplication<Application>().cacheDir
+        runCatching { File(cache, "open").deleteRecursively() }
+        runCatching {
+            cache.listFiles { f -> f.name.startsWith("unlocked_") }?.forEach { it.delete() }
+        }
+    }
 
     fun setAccess(ok: Boolean) {
         hasAccess.value = ok
-        if (ok && !scannedOnce) rescan()
+        maybeScan()
+    }
+
+    /**
+     * Scans automatically only when there is no saved list yet, or it is older than 3 days.
+     * Otherwise the saved list is used (instant start, no battery spent). Refresh is manual.
+     */
+    private fun maybeScan() {
+        if (!hasAccess.value || !cacheLoaded || autoChecked) return
+        autoChecked = true
+        val stale = IndexCache.ageMs(getApplication<Application>()) > 3L * 24 * 60 * 60 * 1000
+        if (docs.value.isEmpty() || stale) rescan()
     }
 
     fun rescan() {
         if (!hasAccess.value) return
-        scannedOnce = true
+        autoChecked = true
         job?.cancel()
         scanning.value = true
         job = viewModelScope.launch(Dispatchers.IO) {
@@ -40,14 +76,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val root = Environment.getExternalStorageDirectory()
             val result = FileScanner.scan(root, { docs.value = it }, { isActive })
             if (isActive) {
-                docs.value = result.sortedByDescending { it.modified }
+                val sorted = result.sortedByDescending { it.modified }
+                docs.value = sorted
+                IndexCache.save(getApplication<Application>(), sorted)
                 scanning.value = false
             }
         }
     }
 
     fun open(doc: DocItem) {
-        val list = (listOf(doc) + recents.value.filter { it.key != doc.key }).take(40)
+        val list = (listOf(doc) + recents.value.filter { it.key != doc.key }).take(20)
         recents.value = list
         prefs.saveRecents(list)
         opened.value = doc

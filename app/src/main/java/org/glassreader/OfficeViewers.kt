@@ -133,26 +133,26 @@ fun DocxViewer(doc: DocItem) {
                     val p = paras[i]
                     when (p.kind) {
                         1 -> Text(
-                            p.text, color = g.paperText, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                            p.text, color = g.paperText, fontFamily = Fonts.Reading, fontSize = 26.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)
                         )
                         2 -> Text(
-                            p.text, color = g.paperText, fontSize = 21.sp, fontWeight = FontWeight.Bold,
+                            p.text, color = g.paperText, fontFamily = Fonts.Reading, fontSize = 21.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
                         )
                         3 -> Text(
-                            p.text, color = g.paperText, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                            p.text, color = g.paperText, fontFamily = Fonts.Reading, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 6.dp, bottom = 3.dp)
                         )
                         9 -> Text(
-                            "•  " + p.text, color = g.paperText, fontSize = 16.sp, lineHeight = 24.sp,
+                            "•  " + p.text, color = g.paperText, fontFamily = Fonts.Reading, fontSize = 16.sp, lineHeight = 24.sp,
                             modifier = Modifier.padding(vertical = 2.dp)
                         )
                         else -> if (p.text.isEmpty()) {
                             Spacer(Modifier.height(8.dp))
                         } else {
                             Text(
-                                p.text, color = g.paperText, fontSize = 16.sp, lineHeight = 24.sp,
+                                p.text, color = g.paperText, fontFamily = Fonts.Reading, fontSize = 16.sp, lineHeight = 24.sp,
                                 modifier = Modifier.padding(vertical = 3.dp)
                             )
                         }
@@ -512,12 +512,13 @@ fun PptxViewer(doc: DocItem) {
                         if (lines.isEmpty()) {
                             Text("(no text on this slide)", color = g.sub, fontSize = 15.sp)
                         } else {
-                            Text(lines[0], color = g.paperText, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            Text(lines[0], color = g.paperText, fontFamily = Fonts.Reading, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                             for (k in 1 until lines.size) {
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     "•  " + lines[k],
                                     color = g.paperText,
+                                    fontFamily = Fonts.Reading,
                                     fontSize = 15.sp,
                                     lineHeight = 22.sp
                                 )

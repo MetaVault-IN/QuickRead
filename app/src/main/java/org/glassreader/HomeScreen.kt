@@ -22,15 +22,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
@@ -46,7 +50,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,9 +57,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -92,7 +97,7 @@ fun HomeScreen(
                 HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick)
                 HomeTab.Recent -> SimpleListTab(
                     title = "Recent",
-                    items = recents,
+                    list = recents,
                     empty = "Documents you open will appear here.",
                     vm = vm,
                     onPick = onPick
@@ -101,7 +106,7 @@ fun HomeScreen(
                     val starred = (docs + recents).distinctBy { it.key }.filter { it.key in favs }
                     SimpleListTab(
                         title = "Starred",
-                        items = starred,
+                        list = starred,
                         empty = "Tap the star on any document to keep it here.",
                         vm = vm,
                         onPick = onPick
@@ -122,9 +127,19 @@ fun HomeScreen(
 }
 
 @Composable
+private fun BrandTitle() {
+    val g = G
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text("Quick", fontFamily = Fonts.Script, fontWeight = FontWeight.Bold, fontSize = 42.sp, color = g.text)
+        Text("Read", fontFamily = Fonts.Script, fontWeight = FontWeight.Bold, fontSize = 42.sp, color = g.accent)
+    }
+}
+
+@Composable
 private fun ScreenHeader(
     title: String,
     subtitle: String? = null,
+    brand: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val g = G
@@ -135,7 +150,11 @@ private fun ScreenHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = g.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+            if (brand) {
+                BrandTitle()
+            } else {
+                Text(title, color = g.text, fontFamily = Fonts.Display, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+            }
             if (subtitle != null) {
                 Text(subtitle, color = g.sub, fontSize = 13.sp)
             }
@@ -149,9 +168,12 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
     val docs by vm.docs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
+    val recents by vm.recents.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(-1) }
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
     val types = remember { DocType.values().filter { it != DocType.IMAGE } }
+    val counts = remember(docs) { docs.groupingBy { it.type }.eachCount() }
 
     val filtered = remember(docs, query, filter) {
         docs.filter {
@@ -162,11 +184,11 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
 
     val subtitle = when {
         !hasAccess -> "File access is off"
-        scanning -> "Scanning… ${docs.size} found"
+        scanning -> "Looking for documents… ${docs.size} found"
         else -> "${docs.size} documents"
     }
 
-    ScreenHeader("Library", subtitle) {
+    ScreenHeader("QuickRead", subtitle, brand = true) {
         if (scanning) {
             CircularProgressIndicator(
                 color = G.accent,
@@ -175,7 +197,7 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
             )
         }
         if (hasAccess) {
-            GlassIconButton(Icons.Rounded.Refresh, "Rescan", { vm.rescan() })
+            GlassIconButton(Icons.Rounded.Refresh, "Refresh", { vm.rescan() })
             Spacer(Modifier.width(8.dp))
         }
         GlassIconButton(Icons.Rounded.Add, "Open a file", onPick)
@@ -186,6 +208,10 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
         return
     }
 
+    if (query.isBlank() && filter < 0 && recents.isNotEmpty()) {
+        ContinueCard(recents.first()) { vm.open(recents.first()) }
+    }
+
     SearchField(query) { query = it }
 
     LazyRow(
@@ -193,45 +219,104 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(vertical = 10.dp)
     ) {
-        item { FilterChip("All", filter < 0) { filter = -1 } }
-        itemsIndexed(types) { i, t -> FilterChip(t.title, filter == i) { filter = i } }
+        item { FilterChip("All  ${docs.size}", filter < 0) { filter = -1 } }
+        itemsIndexed(types) { i, t ->
+            val n = counts[t] ?: 0
+            if (n > 0) FilterChip("${t.title}  $n", filter == i) { filter = i }
+        }
     }
 
     if (filtered.isEmpty() && !scanning) {
         EmptyState(if (docs.isEmpty()) "No documents found yet." else "Nothing matches your search.")
     } else {
-        DocList(filtered, vm)
+        DocList(filtered, vm, wide)
     }
 }
 
 @Composable
 private fun SimpleListTab(
     title: String,
-    items: List<DocItem>,
+    list: List<DocItem>,
     empty: String,
     vm: AppViewModel,
     onPick: () -> Unit
 ) {
-    ScreenHeader(title, "${items.size} documents") {
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    ScreenHeader(title, "${list.size} documents") {
         GlassIconButton(Icons.Rounded.Add, "Open a file", onPick)
     }
-    if (items.isEmpty()) EmptyState(empty) else DocList(items, vm)
+    if (list.isEmpty()) EmptyState(empty) else DocList(list, vm, wide)
 }
 
 @Composable
-private fun DocList(items: List<DocItem>, vm: AppViewModel) {
+private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
     val favs by vm.favorites.collectAsStateWithLifecycle()
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.fillMaxSize()
+    if (wide) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(340.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            gridItems(list, key = { it.key }) { d ->
+                DocRow(d, d.key in favs, { vm.open(d) }, { vm.toggleFavorite(d) })
+            }
+        }
+    } else {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(list, key = { it.key }) { d ->
+                DocRow(d, d.key in favs, { vm.open(d) }, { vm.toggleFavorite(d) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueCard(doc: DocItem, onOpen: () -> Unit) {
+    val g = G
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 12.dp)
+            .fillMaxWidth()
+            .bounceClick(onOpen)
+            .glass(RoundedCornerShape(26.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(g.accent.copy(alpha = 0.22f), g.accent2.copy(alpha = 0.22f))
+                )
+            )
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        items(items, key = { it.key }) { d ->
-            DocRow(
-                doc = d,
-                fav = d.key in favs,
-                onOpen = { vm.open(d) },
-                onFav = { vm.toggleFavorite(d) }
+        FileBadge(doc.type, 54.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "CONTINUE READING",
+                color = g.accent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+            Text(
+                doc.name,
+                color = g.text,
+                fontFamily = Fonts.Reading,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                listOf(doc.type.title, formatSize(doc.size)).filter { it.isNotEmpty() }.joinToString("  ·  "),
+                color = g.sub,
+                fontSize = 12.sp
             )
         }
     }
@@ -358,30 +443,39 @@ private fun EmptyState(text: String) {
 @Composable
 private fun AccessCard(onRequestAccess: () -> Unit, onPick: () -> Unit) {
     val g = G
-    Column(
-        Modifier
-            .padding(20.dp)
-            .fillMaxWidth()
-            .glass(RoundedCornerShape(30.dp))
-            .padding(26.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(Icons.Rounded.Lock, null, tint = g.accent, modifier = Modifier.size(46.dp))
-        Spacer(Modifier.height(14.dp))
-        Text("Allow file access", color = g.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Glass Reader needs just one permission – access to files – so it can find your PDFs, " +
-                "Word, Excel, PowerPoint, HTML and text files on this phone.\n\n" +
-                "The app has no internet permission at all. Nothing ever leaves your device.",
-            color = g.sub,
-            fontSize = 14.sp,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(22.dp))
-        PillButton("Allow access", onRequestAccess)
-        Spacer(Modifier.height(10.dp))
-        PillButton("Open a single file instead", onPick, filled = false)
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 520.dp)
+                .padding(20.dp)
+                .fillMaxWidth()
+                .glass(RoundedCornerShape(30.dp))
+                .padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(Icons.Rounded.Lock, null, tint = g.accent, modifier = Modifier.size(46.dp))
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Allow file access",
+                color = g.text,
+                fontFamily = Fonts.Display,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "QuickRead needs just one permission – access to files – so it can find your PDFs, " +
+                    "Word, Excel, PowerPoint, HTML and text files on this device.\n\n" +
+                    "The app has no internet permission at all. Nothing ever leaves your device.",
+                color = g.sub,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(22.dp))
+            PillButton("Allow access", onRequestAccess)
+            Spacer(Modifier.height(10.dp))
+            PillButton("Open a single file instead", onPick, filled = false)
+        }
     }
 }
 
@@ -393,53 +487,57 @@ private fun SettingsTab(vm: AppViewModel, onRequestAccess: () -> Unit) {
     val docs by vm.docs.collectAsStateWithLifecycle()
 
     ScreenHeader("Settings")
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 120.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        SettingsCard("Appearance") {
-            Segmented(listOf("System", "Light", "Dark"), theme) { vm.setTheme(it) }
-        }
-        SettingsCard("File access") {
-            Text(
-                if (hasAccess) "Granted – Glass Reader can find documents on this device."
-                else "Not granted yet.",
-                color = g.sub,
-                fontSize = 14.sp
-            )
-            Spacer(Modifier.height(12.dp))
-            if (!hasAccess) {
-                PillButton("Allow access", onRequestAccess)
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PillButton("Rescan storage", { vm.rescan() }, filled = false)
-                    Spacer(Modifier.width(12.dp))
-                    Text("${docs.size} found", color = g.sub, fontSize = 14.sp)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            SettingsCard("Appearance") {
+                Segmented(listOf("System", "Light", "Dark"), theme) { vm.setTheme(it) }
+            }
+            SettingsCard("File access") {
+                Text(
+                    if (hasAccess) "Granted – QuickRead can find documents on this device."
+                    else "Not granted yet.",
+                    color = g.sub,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                if (!hasAccess) {
+                    PillButton("Allow access", onRequestAccess)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PillButton("Refresh list", { vm.rescan() }, filled = false)
+                        Spacer(Modifier.width(12.dp))
+                        Text("${docs.size} found", color = g.sub, fontSize = 14.sp)
+                    }
                 }
             }
-        }
-        SettingsCard("Privacy") {
-            Text(
-                "• No internet permission – the app cannot go online.\n" +
-                    "• No accounts, no ads, no analytics.\n" +
-                    "• Password-protected PDFs are unlocked on-device; the password is never stored.\n" +
-                    "• HTML pages are shown with scripts and network loads turned off.",
-                color = g.sub,
-                fontSize = 14.sp
-            )
-        }
-        SettingsCard("About") {
-            Text(
-                "Glass Reader 1.0 · MIT licensed, open source.\n" +
-                    "PDF unlock uses PdfBox-Android (Apache-2.0).\n" +
-                    "Android ${Build.VERSION.RELEASE}",
-                color = g.sub,
-                fontSize = 14.sp
-            )
+            SettingsCard("Privacy") {
+                Text(
+                    "• No internet permission – the app cannot go online.\n" +
+                        "• No accounts, no ads, no analytics.\n" +
+                        "• Password-protected PDFs are unlocked on-device; the password is never stored.\n" +
+                        "• HTML pages are shown with scripts and network loads turned off.",
+                    color = g.sub,
+                    fontSize = 14.sp
+                )
+            }
+            SettingsCard("About") {
+                Text(
+                    "QuickRead 1.1 · MIT licensed, open source.\n" +
+                        "Created by MetaVault-IN · Designed with Claude (Anthropic).\n" +
+                        "PDF unlock uses PdfBox-Android (Apache-2.0).\n" +
+                        "Android ${Build.VERSION.RELEASE}",
+                    color = g.sub,
+                    fontSize = 14.sp
+                )
+            }
         }
     }
 }
@@ -465,6 +563,7 @@ private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modif
     Row(
         modifier
             .fillMaxWidth(0.92f)
+            .widthIn(max = 520.dp)
             .glass(CircleShape)
             .padding(6.dp),
         horizontalArrangement = Arrangement.SpaceBetween

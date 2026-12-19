@@ -233,7 +233,7 @@ private fun PdfPages(s: PdfSession) {
     val g = G
     val cfg = LocalConfiguration.current
     val density = LocalDensity.current
-    val screenW = cfg.screenWidthDp.dp
+    val screenW = minOf(cfg.screenWidthDp, 900).dp
     var zoom by remember { mutableFloatStateOf(1f) }
     var renderZoom by remember { mutableFloatStateOf(1f) }
     val listState = rememberLazyListState()
@@ -241,7 +241,7 @@ private fun PdfPages(s: PdfSession) {
 
     val widthPx = remember(renderZoom, cfg.screenWidthDp) {
         val px = with(density) { (screenW * renderZoom).toPx() }
-        (((px / 64f).toInt() + 1) * 64).coerceAtMost(2600)
+        (((px / 64f).toInt() + 1) * 64).coerceAtMost(2000)
     }
     val current by remember { derivedStateOf { listState.firstVisibleItemIndex + 1 } }
 

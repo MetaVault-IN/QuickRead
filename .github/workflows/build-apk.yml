@@ -1,9 +1,13 @@
-name: Build APK
+name: Build QuickRead APK
 
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -23,12 +27,22 @@ jobs:
         with:
           gradle-version: 8.7
 
-      - name: Build APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build release APK (small and fast)
+        run: gradle assembleRelease --stacktrace
 
-      - name: Upload APK
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk QuickRead.apk
+
+      - name: Upload APK (Actions artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: GlassReader-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: QuickRead-apk
+          path: QuickRead.apk
           if-no-files-found: error
+
+      # When you publish a release with a tag like v1.1.0, the APK is attached to it automatically.
+      - name: Attach APK to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: QuickRead.apk
