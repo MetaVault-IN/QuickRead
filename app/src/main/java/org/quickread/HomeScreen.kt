@@ -1,6 +1,7 @@
 package org.quickread
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -72,7 +73,7 @@ import java.text.DateFormat
 import java.util.Date
 
 enum class HomeTab(val title: String, val icon: ImageVector) {
-    Library("Library", Icons.Rounded.Home),
+    Library("Home", Icons.Rounded.Home),
     Settings("Settings", Icons.Rounded.Settings)
 }
 
@@ -84,11 +85,16 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Library) }
+    BackHandler(enabled = tab == HomeTab.Settings) { tab = HomeTab.Library }
+    val openSettings = {
+        vm.addLog("Opened Settings")
+        tab = HomeTab.Settings
+    }
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
-                HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick)
+                HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings)
                 HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
             }
         }
@@ -141,7 +147,7 @@ private fun ScreenHeader(
 }
 
 @Composable
-private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: () -> Unit) {
+private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: () -> Unit, onSettings: () -> Unit) {
     val docs by vm.docs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
@@ -173,10 +179,13 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
             )
         }
         if (hasAccess) {
-            GlassIconButton(Icons.Rounded.Refresh, "Refresh", { vm.rescan() })
+            GlassIconButton(Icons.Rounded.Refresh, "Refresh", {
+                vm.addLog("Refreshed file list")
+                vm.rescan()
+            })
             Spacer(Modifier.width(8.dp))
         }
-        GlassIconButton(Icons.Rounded.Add, "Open a file", onPick)
+        GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
     }
 
     if (!hasAccess) {
@@ -453,13 +462,12 @@ private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modif
     val g = G
     Row(
         modifier
-            .fillMaxWidth(0.92f)
-            .widthIn(max = 520.dp)
+            .width(150.dp)
             .glass(CircleShape)
             .padding(6.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        HomeTab.values().forEach { t ->
+        listOf(HomeTab.Library).forEach { t ->
             val sel = t == selected
             val bg by animateColorAsState(
                 targetValue = if (sel) g.accent.copy(alpha = 0.22f) else Color.Transparent,

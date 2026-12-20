@@ -46,7 +46,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         vm.setAccess(hasStorageAccess())
-        if (savedInstanceState == null) vm.addLog("App opened")
         if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
@@ -117,6 +116,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        vm.addLog("App opened")
+    }
+
+    override fun onStop() {
+        super.onStop()
+        vm.addLog("App closed")
     }
 
     override fun onResume() {

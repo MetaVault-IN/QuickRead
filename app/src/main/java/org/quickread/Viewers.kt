@@ -118,7 +118,7 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
             }
             if (canSearch) {
                 GlassIconButton(Icons.Rounded.Search, "Search", {
-                    if (search.open) search.reset()
+                    if (search.open) search.reset() else vm.addLog("Searched inside: " + doc.name)
                     search.open = !search.open
                 })
             }

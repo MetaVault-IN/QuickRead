@@ -105,6 +105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun close() {
+        opened.value?.let { addLog("Closed file: " + it.name) }
         opened.value = null
     }
 
@@ -116,6 +117,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setTheme(mode: Int) {
+        addLog("Changed theme to " + listOf("System", "Light", "Dark").getOrElse(mode) { "System" })
         theme.value = mode
         prefs.theme = mode
     }
