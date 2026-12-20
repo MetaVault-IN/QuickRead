@@ -1,7 +1,6 @@
 package org.quickread
 
 import android.os.Build
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -37,8 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Home
@@ -46,6 +44,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -76,45 +75,44 @@ import java.util.Date
 enum class HomeTab(val title: String, val icon: ImageVector) {
     Library("Library", Icons.Rounded.Home),
     Recent("Recent", Icons.Rounded.DateRange),
-    Tools("Tools", Icons.Rounded.Build)
+    Starred("Starred", Icons.Rounded.Star),
+    Settings("Settings", Icons.Rounded.Settings)
 }
 
 @Composable
 fun HomeScreen(
     vm: AppViewModel,
     onRequestAccess: () -> Unit,
+    onPick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Library) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
     val recents by vm.recents.collectAsStateWithLifecycle()
+    val docs by vm.docs.collectAsStateWithLifecycle()
+    val favs by vm.favorites.collectAsStateWithLifecycle()
 
-    BackHandler(enabled = showSettings) { showSettings = false }
-
-    if (showSettings) {
-        Column(modifier.fillMaxSize().statusBarsPadding()) {
-            SettingsScreen(vm, onRequestAccess) { showSettings = false }
-        }
-        return
-    }
-
-    val openSettings = { showSettings = true }
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
-                HomeTab.Library -> LibraryTab(vm, onRequestAccess, openSettings)
+                HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick)
                 HomeTab.Recent -> SimpleListTab(
                     title = "Recent",
                     list = recents,
                     empty = "Documents you open will appear here.",
                     vm = vm,
-                    onSettings = openSettings
+                    onPick = onPick
                 )
-                HomeTab.Tools -> ToolsTab(vm) {
-                    ScreenHeader("Tools", "PDF tools & utilities") {
-                        GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
-                    }
+                HomeTab.Starred -> {
+                    val starred = (docs + recents).distinctBy { it.key }.filter { it.key in favs }
+                    SimpleListTab(
+                        title = "Starred",
+                        list = starred,
+                        empty = "Tap the star on any document to keep it here.",
+                        vm = vm,
+                        onPick = onPick
+                    )
                 }
+                HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
             }
         }
         FloatingTabBar(
@@ -138,7 +136,7 @@ private fun BrandTitle() {
 }
 
 @Composable
-fun ScreenHeader(
+private fun ScreenHeader(
     title: String,
     subtitle: String? = null,
     brand: Boolean = false,
@@ -166,7 +164,7 @@ fun ScreenHeader(
 }
 
 @Composable
-private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onSettings: () -> Unit) {
+private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: () -> Unit) {
     val docs by vm.docs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
@@ -202,11 +200,11 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onSettings
             GlassIconButton(Icons.Rounded.Refresh, "Refresh", { vm.rescan() })
             Spacer(Modifier.width(8.dp))
         }
-        GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+        GlassIconButton(Icons.Rounded.Add, "Open a file", onPick)
     }
 
     if (!hasAccess) {
-        AccessCard(onRequestAccess)
+        AccessCard(onRequestAccess, onPick)
         return
     }
 
@@ -241,17 +239,18 @@ private fun SimpleListTab(
     list: List<DocItem>,
     empty: String,
     vm: AppViewModel,
-    onSettings: () -> Unit
+    onPick: () -> Unit
 ) {
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     ScreenHeader(title, "${list.size} documents") {
-        GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+        GlassIconButton(Icons.Rounded.Add, "Open a file", onPick)
     }
     if (list.isEmpty()) EmptyState(empty) else DocList(list, vm, wide)
 }
 
 @Composable
 private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
+    val favs by vm.favorites.collectAsStateWithLifecycle()
     if (wide) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(340.dp),
@@ -261,7 +260,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             gridItems(list, key = { it.key }) { d ->
-                DocRow(d, vm)
+                DocRow(d, d.key in favs, { vm.open(d) }, { vm.toggleFavorite(d) })
             }
         }
     } else {
@@ -271,7 +270,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(list, key = { it.key }) { d ->
-                DocRow(d, vm)
+                DocRow(d, d.key in favs, { vm.open(d) }, { vm.toggleFavorite(d) })
             }
         }
     }
@@ -324,11 +323,12 @@ private fun ContinueCard(doc: DocItem, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun DocRow(doc: DocItem, vm: AppViewModel) {
-    val onOpen = { vm.open(doc) }
+private fun DocRow(doc: DocItem, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit) {
     val g = G
-    val date = remember(doc.modified) { if (doc.modified > 0) "Modified " + fullDate(doc.modified) else "" }
-    val meta = listOf(doc.type.title, formatSize(doc.size)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+    val date = remember(doc.modified) {
+        if (doc.modified > 0) DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.modified)) else ""
+    }
+    val meta = listOf(doc.type.title, formatSize(doc.size), date).filter { it.isNotEmpty() }.joinToString("  ·  ")
     Row(
         Modifier
             .fillMaxWidth()
@@ -355,17 +355,17 @@ private fun DocRow(doc: DocItem, vm: AppViewModel) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (date.isNotEmpty()) {
-                Text(
-                    date,
-                    color = g.sub,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
-        DocMenuButton(doc, vm)
+        Icon(
+            Icons.Rounded.Star,
+            contentDescription = "Star",
+            tint = if (fav) Color(0xFFFFD60A) else g.sub.copy(alpha = 0.45f),
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onFav)
+                .padding(10.dp)
+        )
     }
 }
 
@@ -441,7 +441,7 @@ private fun EmptyState(text: String) {
 }
 
 @Composable
-private fun AccessCard(onRequestAccess: () -> Unit) {
+private fun AccessCard(onRequestAccess: () -> Unit, onPick: () -> Unit) {
     val g = G
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -473,25 +473,20 @@ private fun AccessCard(onRequestAccess: () -> Unit) {
             )
             Spacer(Modifier.height(22.dp))
             PillButton("Allow access", onRequestAccess)
+            Spacer(Modifier.height(10.dp))
+            PillButton("Open a single file instead", onPick, filled = false)
         }
     }
 }
 
 @Composable
-private fun SettingsScreen(vm: AppViewModel, onRequestAccess: () -> Unit, onBack: () -> Unit) {
+private fun SettingsTab(vm: AppViewModel, onRequestAccess: () -> Unit) {
     val g = G
     val theme by vm.theme.collectAsStateWithLifecycle()
     val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
     val docs by vm.docs.collectAsStateWithLifecycle()
 
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
-        Spacer(Modifier.width(12.dp))
-        Text("Settings", color = g.text, fontFamily = Fonts.Display, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-    }
+    ScreenHeader("Settings")
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             Modifier
@@ -535,9 +530,9 @@ private fun SettingsScreen(vm: AppViewModel, onRequestAccess: () -> Unit, onBack
             }
             SettingsCard("About") {
                 Text(
-                    "QuickRead 1.2 · MIT licensed, open source.\n" +
+                    "QuickRead 1.1 · MIT licensed, open source.\n" +
                         "Created by MetaVault-IN · Designed with Claude (Anthropic).\n" +
-                        "PDF tools use PdfBox-Android (Apache-2.0).\n" +
+                        "PDF unlock uses PdfBox-Android (Apache-2.0).\n" +
                         "Android ${Build.VERSION.RELEASE}",
                     color = g.sub,
                     fontSize = 14.sp

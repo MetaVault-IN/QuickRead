@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -44,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,8 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
@@ -76,8 +72,6 @@ import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -86,7 +80,6 @@ import java.io.File
 
 /** Wraps Android's native PdfRenderer (fast, offline). Only one page can be open at a time, hence the mutex. */
 class PdfSession(
-    val file: File,
     private val pfd: ParcelFileDescriptor,
     private val renderer: PdfRenderer,
     private val temps: List<File>
@@ -143,7 +136,7 @@ sealed interface PdfOpen {
 private fun makeSession(file: File, temps: List<File>): PdfSession {
     val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     try {
-        return PdfSession(file, pfd, PdfRenderer(pfd), temps)
+        return PdfSession(pfd, PdfRenderer(pfd), temps)
     } catch (e: Throwable) {
         runCatching { pfd.close() }
         throw e
@@ -196,7 +189,7 @@ private fun PdfOpen.toUi(): PdfUi = when (this) {
 }
 
 @Composable
-fun PdfViewer(doc: DocItem, search: SearchState) {
+fun PdfViewer(doc: DocItem) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var ui by remember(doc.key) { mutableStateOf<PdfUi>(PdfUi.Loading) }
@@ -231,12 +224,12 @@ fun PdfViewer(doc: DocItem, search: SearchState) {
                 busy = false
             }
         }
-        is PdfUi.Ready -> PdfPages(s.session, search)
+        is PdfUi.Ready -> PdfPages(s.session)
     }
 }
 
 @Composable
-private fun PdfPages(s: PdfSession, search: SearchState) {
+private fun PdfPages(s: PdfSession) {
     val g = G
     val cfg = LocalConfiguration.current
     val density = LocalDensity.current
@@ -251,75 +244,6 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
         (((px / 64f).toInt() + 1) * 64).coerceAtMost(2000)
     }
     val current by remember { derivedStateOf { listState.firstVisibleItemIndex + 1 } }
-
-    // ---- search
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var matches by remember(s) { mutableStateOf<List<PdfMatch>>(emptyList()) }
-    var cur by remember(s) { mutableIntStateOf(0) }
-    var index by remember(s) { mutableStateOf<PdfTextIndex?>(null) }
-    var job by remember(s) { mutableStateOf<Job?>(null) }
-    val pageWidthPx = with(density) { (screenW * zoom).toPx() }
-
-    fun goTo(i: Int) {
-        val m = matches.getOrNull(i) ?: return
-        val y = m.rects.firstOrNull()?.y ?: 0f
-        val off = (y * pageWidthPx * m.pageRatio - 200f).toInt().coerceAtLeast(0)
-        scope.launch { listState.animateScrollToItem(m.page, off) }
-    }
-
-    DisposableEffect(s) {
-        search.onQuery = { q ->
-            job?.cancel()
-            if (q.isBlank()) {
-                matches = emptyList()
-                search.total = 0
-                search.current = 0
-                search.note = null
-            } else {
-                job = scope.launch {
-                    delay(350)
-                    var idx = index
-                    if (idx == null) {
-                        search.note = "Indexing…"
-                        idx = withContext(Dispatchers.IO) { runCatching { PdfSearch.build(ctx, s.file) }.getOrNull() }
-                        if (idx == null) {
-                            search.note = "Search is not available for this PDF"
-                            return@launch
-                        }
-                        index = idx
-                    }
-                    if (!idx.hasText) {
-                        search.note = "No searchable text (scanned PDF)"
-                        matches = emptyList()
-                        return@launch
-                    }
-                    search.note = null
-                    val m = withContext(Dispatchers.Default) { idx.find(q) }
-                    matches = m
-                    cur = 0
-                    search.total = m.size
-                    search.current = if (m.isEmpty()) 0 else 1
-                    goTo(0)
-                }
-            }
-        }
-        search.onNav = { fwd ->
-            val n = matches.size
-            if (n > 0) {
-                cur = (cur + (if (fwd) 1 else -1) + n) % n
-                search.current = cur + 1
-                goTo(cur)
-            }
-        }
-        onDispose {
-            job?.cancel()
-            search.onQuery = {}
-            search.onNav = {}
-            search.note = null
-        }
-    }
-    val byPage = remember(matches) { matches.withIndex().groupBy({ it.value.page }, { it }) }
 
     Box(
         Modifier
@@ -353,8 +277,7 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(s.pageCount, key = { it }) { i ->
-                    val hits = byPage[i]?.flatMap { iv -> iv.value.rects.map { r -> r to (iv.index == cur) } }
-                    PdfPage(s, i, widthPx, hits)
+                    PdfPage(s, i, widthPx)
                 }
             }
         }
@@ -372,7 +295,7 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
 }
 
 @Composable
-private fun PdfPage(s: PdfSession, index: Int, widthPx: Int, hits: List<Pair<HitRect, Boolean>>?) {
+private fun PdfPage(s: PdfSession, index: Int, widthPx: Int) {
     var bmp by remember(index) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(index, widthPx) {
         val b = s.render(index, widthPx)
@@ -394,17 +317,6 @@ private fun PdfPage(s: PdfSession, index: Int, widthPx: Int, hits: List<Pair<Hit
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier.fillMaxSize()
             )
-        }
-        if (hits != null) {
-            Canvas(Modifier.fillMaxSize()) {
-                for ((r, active) in hits) {
-                    drawRect(
-                        color = if (active) Color(0x99FF9500) else Color(0x66FFE600),
-                        topLeft = Offset(r.x * size.width, r.y * size.height),
-                        size = Size(r.w * size.width, r.h * size.height)
-                    )
-                }
-            }
         }
     }
 }

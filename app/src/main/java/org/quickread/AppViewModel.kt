@@ -18,6 +18,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val scanning = MutableStateFlow(false)
     val hasAccess = MutableStateFlow(false)
     val recents = MutableStateFlow(prefs.recents())
+    val favorites = MutableStateFlow(prefs.favorites())
     val theme = MutableStateFlow(prefs.theme)
     val opened = MutableStateFlow<DocItem?>(null)
     val message = MutableStateFlow<String?>(null)
@@ -44,8 +45,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun cleanTemp() {
         val cache = getApplication<Application>().cacheDir
         runCatching { File(cache, "open").deleteRecursively() }
-        runCatching { File(cache, "view").deleteRecursively() }
-        runCatching { File(cache, "tools").deleteRecursively() }
         runCatching {
             cache.listFiles { f -> f.name.startsWith("unlocked_") }?.forEach { it.delete() }
         }
@@ -96,47 +95,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         opened.value = null
     }
 
-    /** Adds a freshly created file (tool result) to the library list. */
-    fun addFile(f: File) {
-        val d = docFromFile(f) ?: return
-        if (d.type == DocType.IMAGE) return
-        val list = listOf(d) + docs.value.filter { it.key != d.key }
-        docs.value = list
-        viewModelScope.launch(Dispatchers.IO) { IndexCache.save(getApplication<Application>(), list) }
-    }
-
-    private fun replaceDoc(old: DocItem, new: DocItem) {
-        docs.value = docs.value.map { if (it.key == old.key) new else it }.sortedByDescending { it.modified }
-        val r = recents.value.map { if (it.key == old.key) new else it }
-        recents.value = r
-        prefs.saveRecents(r)
-        val list = docs.value
-        viewModelScope.launch(Dispatchers.IO) { IndexCache.save(getApplication<Application>(), list) }
-    }
-
-    /** Returns an error message, or null on success. */
-    fun rename(doc: DocItem, newName: String): String? {
-        val p = doc.path ?: return "Only files stored on this device can be renamed."
-        val n = newName.trim()
-        if (n.isEmpty() || n.startsWith(".")) return "Please write a name."
-        if (n.contains('/') || n.contains('\\') || n.contains(':') || n.contains('*') || n.contains('?') ||
-            n.contains('"') || n.contains('<') || n.contains('>') || n.contains('|')
-        ) return "These characters are not allowed: / \\ : * ? \" < > |"
-        val src = File(p)
-        val dst = File(src.parentFile, n)
-        if (dst.absolutePath == src.absolutePath) return null
-        if (dst.exists()) return "A file with this name already exists."
-        if (!src.renameTo(dst)) return "Could not rename. Check that file access is allowed."
-        val nd = docFromFile(dst) ?: return "Could not rename."
-        replaceDoc(doc, nd)
-        return null
-    }
-
-    /** Re-reads size and date of a file after it was changed. */
-    fun refreshFile(doc: DocItem) {
-        val p = doc.path ?: return
-        val nd = docFromFile(File(p)) ?: return
-        replaceDoc(doc, nd)
+    fun toggleFavorite(doc: DocItem) {
+        val s = favorites.value.toMutableSet()
+        if (!s.add(doc.key)) s.remove(doc.key)
+        favorites.value = s
+        prefs.saveFavorites(s)
     }
 
     fun setTheme(mode: Int) {

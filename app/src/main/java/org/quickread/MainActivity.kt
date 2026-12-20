@@ -39,10 +39,7 @@ class MainActivity : ComponentActivity() {
         } else {
             ContextCompat.checkSelfPermission(
                 this, Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED &&
-                (Build.VERSION.SDK_INT > Build.VERSION_CODES.P || ContextCompat.checkSelfPermission(
-                    this, Manifest.permission.WRITE_EXTERNAL_STORAGE
-                ) == PackageManager.PERMISSION_GRANTED)
+            ) == PackageManager.PERMISSION_GRANTED
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,8 +54,14 @@ class MainActivity : ComponentActivity() {
             val opened by vm.opened.collectAsStateWithLifecycle()
 
             val legacyPerm = rememberLauncherForActivityResult(
-                ActivityResultContracts.RequestMultiplePermissions()
+                ActivityResultContracts.RequestPermission()
             ) { vm.setAccess(hasStorageAccess()) }
+
+            val picker = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) openUri(uri)
+            }
 
             val requestAccess = {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -74,11 +77,22 @@ class MainActivity : ComponentActivity() {
                         startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                     }
                 } else {
-                    legacyPerm.launch(arrayOf(
-                        Manifest.permission.READ_EXTERNAL_STORAGE,
-                        Manifest.permission.WRITE_EXTERNAL_STORAGE
-                    ))
+                    legacyPerm.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
                 }
+            }
+
+            val pick = {
+                picker.launch(
+                    arrayOf(
+                        "application/pdf",
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                        "text/*",
+                        "application/json",
+                        "image/*"
+                    )
+                )
             }
 
             GlassTheme(theme) {
@@ -94,7 +108,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize()
                     ) { doc ->
                         if (doc == null) {
-                            HomeScreen(vm, requestAccess)
+                            HomeScreen(vm, requestAccess, pick)
                         } else {
                             ViewerScreen(doc, vm)
                         }
