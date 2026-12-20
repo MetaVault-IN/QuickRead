@@ -29,6 +29,7 @@ class SearchState {
     var query by mutableStateOf("")
     var current by mutableIntStateOf(0)
     var total by mutableIntStateOf(0)
+    var note by mutableStateOf<String?>(null)
     var onQuery: (String) -> Unit = {}
     var onNav: (Boolean) -> Unit = {}
 
@@ -36,6 +37,7 @@ class SearchState {
         query = ""
         current = 0
         total = 0
+        note = null
         onQuery("")
     }
 }

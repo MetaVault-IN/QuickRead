@@ -1,507 +1,604 @@
 package org.quickread
 
-import android.content.Context
-import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.text.DateFormat
+import java.util.Date
 
-enum class MainTab(val label: String) {
-    LIBRARY("Library"),
-    RECENT("Recent"),
-    TOOLS("PDF Tools")
+enum class HomeTab(val title: String, val icon: ImageVector) {
+    Library("Library", Icons.Rounded.Home),
+    Recent("Recent", Icons.Rounded.DateRange),
+    Tools("Tools", Icons.Rounded.Build)
 }
 
 @Composable
 fun HomeScreen(
-    files: List<File>,
-    recentFiles: List<File>,
-    onOpenFile: (File) -> Unit,
-    onRefresh: () -> Unit,
-    onOpenSettings: () -> Unit
+    vm: AppViewModel,
+    onRequestAccess: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    var selectedTab by remember { mutableStateOf(MainTab.LIBRARY) }
-    var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("All") }
+    var tab by rememberSaveable { mutableStateOf(HomeTab.Library) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val recents by vm.recents.collectAsStateWithLifecycle()
 
-    var fileForInfo by remember { mutableStateOf<File?>(null) }
-    var fileForRename by remember { mutableStateOf<File?>(null) }
-    var renameText by remember { mutableStateOf("") }
-    var fileForEditInfo by remember { mutableStateOf<File?>(null) }
-    var noteText by remember { mutableStateOf("") }
-    val prefs = remember { context.getSharedPreferences("quickread_notes", Context.MODE_PRIVATE) }
+    BackHandler(enabled = showSettings) { showSettings = false }
 
-    val filters = listOf("All", "PDF", "DOCX", "XLSX", "PPTX", "TXT", "HTML", "CSV", "RTF", "ODT")
-
-    val filteredFiles = remember(files, searchQuery, selectedFilter) {
-        files.filter { file ->
-            val matchesQuery = searchQuery.isBlank() || file.name.contains(searchQuery, ignoreCase = true)
-            val matchesFilter = selectedFilter == "All" || file.extension.equals(selectedFilter, ignoreCase = true)
-            matchesQuery && matchesFilter
+    if (showSettings) {
+        Column(modifier.fillMaxSize().statusBarsPadding()) {
+            SettingsScreen(vm, onRequestAccess) { showSettings = false }
         }
+        return
     }
 
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(Color(0xFFE0F2FE), Color(0xFFF3E8FF), Color(0xFFFFEDD5))
-    )
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgBrush)
-            .systemBarsPadding()
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = when (selectedTab) {
-                            MainTab.LIBRARY -> "QuickRead"
-                            MainTab.RECENT -> "Recent"
-                            MainTab.TOOLS -> "PDF Tools"
-                        },
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Serif,
-                        color = Color(0xFF0F172A)
-                    )
-                    Text(
-                        text = when (selectedTab) {
-                            MainTab.LIBRARY -> "${files.size} documents"
-                            MainTab.RECENT -> "${recentFiles.size} recent"
-                            MainTab.TOOLS -> "9 offline utilities"
-                        },
-                        fontSize = 13.sp,
-                        color = Color(0xFF475569)
-                    )
-                }
-
-                if (selectedTab == MainTab.LIBRARY) {
-                    IconButton(
-                        onClick = onRefresh,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.78f))
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = Color(0xFF0F172A))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                }
-
-                IconButton(
-                    onClick = onOpenSettings,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.78f))
-                ) {
-                    Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color(0xFF0F172A))
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f)) {
-                when (selectedTab) {
-                    MainTab.LIBRARY -> {
-                        LazyColumn(
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            item {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    placeholder = { Text("Search documents") },
-                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(28.dp),
-                                    colors = OutlinedTextFieldDefaults.colors(
-                                        focusedContainerColor = Color.White.copy(alpha = 0.85f),
-                                        unfocusedContainerColor = Color.White.copy(alpha = 0.75f),
-                                        focusedBorderColor = Color.Transparent,
-                                        unfocusedBorderColor = Color.Transparent
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(Modifier.height(10.dp))
-
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(filters) { filter ->
-                                        val count = if (filter == "All") files.size
-                                        else files.count { it.extension.equals(filter, ignoreCase = true) }
-                                        if (filter == "All" || count > 0) {
-                                            val selected = selectedFilter == filter
-                                            Surface(
-                                                shape = RoundedCornerShape(20.dp),
-                                                color = if (selected) Color(0xFF0284C7) else Color.White.copy(alpha = 0.75f),
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(20.dp))
-                                                    .clickable { selectedFilter = filter }
-                                            ) {
-                                                Text(
-                                                    text = "$filter $count",
-                                                    color = if (selected) Color.White else Color(0xFF0F172A),
-                                                    fontSize = 13.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                            }
-
-                            items(filteredFiles, key = { it.absolutePath }) { file ->
-                                DocumentRow(
-                                    file = file,
-                                    note = prefs.getString(file.absolutePath, null),
-                                    onClick = { onOpenFile(file) },
-                                    onRename = {
-                                        fileForRename = file
-                                        renameText = file.nameWithoutExtension
-                                    },
-                                    onShare = { shareFile(context, file) },
-                                    onInfo = { fileForInfo = file },
-                                    onEditInfo = {
-                                        fileForEditInfo = file
-                                        noteText = prefs.getString(file.absolutePath, "") ?: ""
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    MainTab.RECENT -> {
-                        if (recentFiles.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("No recently opened documents yet.", color = Color(0xFF475569))
-                            }
-                        } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 100.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(recentFiles, key = { it.absolutePath }) { file ->
-                                    DocumentRow(
-                                        file = file,
-                                        note = prefs.getString(file.absolutePath, null),
-                                        onClick = { onOpenFile(file) },
-                                        onRename = {
-                                            fileForRename = file
-                                            renameText = file.nameWithoutExtension
-                                        },
-                                        onShare = { shareFile(context, file) },
-                                        onInfo = { fileForInfo = file },
-                                        onEditInfo = {
-                                            fileForEditInfo = file
-                                            noteText = prefs.getString(file.absolutePath, "") ?: ""
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    MainTab.TOOLS -> {
-                        PdfToolsScreen()
+    val openSettings = { showSettings = true }
+    Box(modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            when (tab) {
+                HomeTab.Library -> LibraryTab(vm, onRequestAccess, openSettings)
+                HomeTab.Recent -> SimpleListTab(
+                    title = "Recent",
+                    list = recents,
+                    empty = "Documents you open will appear here.",
+                    vm = vm,
+                    onSettings = openSettings
+                )
+                HomeTab.Tools -> ToolsTab(vm) {
+                    ScreenHeader("Tools", "PDF tools & utilities") {
+                        GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
                     }
                 }
             }
         }
-
-        Surface(
-            shape = RoundedCornerShape(32.dp),
-            color = Color.White.copy(alpha = 0.88f),
-            shadowElevation = 6.dp,
+        FloatingTabBar(
+            selected = tab,
+            onSelect = { tab = it },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BottomBarItem(
-                    icon = Icons.Rounded.Home,
-                    label = "Library",
-                    selected = selectedTab == MainTab.LIBRARY,
-                    onClick = { selectedTab = MainTab.LIBRARY }
-                )
-                BottomBarItem(
-                    icon = Icons.Rounded.History,
-                    label = "Recent",
-                    selected = selectedTab == MainTab.RECENT,
-                    onClick = { selectedTab = MainTab.RECENT }
-                )
-                BottomBarItem(
-                    icon = Icons.Rounded.GridView,
-                    label = "PDF Tools",
-                    selected = selectedTab == MainTab.TOOLS,
-                    onClick = { selectedTab = MainTab.TOOLS }
-                )
-            }
-        }
-    }
-
-    fileForInfo?.let { file ->
-        val sdf = SimpleDateFormat("MMM dd, yyyy • hh:mm a", Locale.getDefault())
-        AlertDialog(
-            onDismissRequest = { fileForInfo = null },
-            title = { Text("File Info") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Name: ${file.name}")
-                    Text("Type: ${file.extension.uppercase(Locale.getDefault())}")
-                    Text("Size: ${formatSize(file.length())}")
-                    Text("Modified: ${sdf.format(Date(file.lastModified()))}")
-                    Text("Path: ${file.parent ?: ""}")
-                    prefs.getString(file.absolutePath, null)?.takeIf { it.isNotBlank() }?.let {
-                        Text("Note: $it")
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { fileForInfo = null }) { Text("Close") } }
-        )
-    }
-
-    fileForRename?.let { file ->
-        AlertDialog(
-            onDismissRequest = { fileForRename = null },
-            title = { Text("Rename File") },
-            text = {
-                OutlinedTextField(
-                    value = renameText,
-                    onValueChange = { renameText = it },
-                    label = { Text("New name (without extension)") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val clean = renameText.trim()
-                    if (clean.isNotEmpty()) {
-                        val ext = if (file.extension.isNotEmpty()) ".${file.extension}" else ""
-                        val target = File(file.parentFile, "$clean$ext")
-                        if (file.renameTo(target)) onRefresh()
-                    }
-                    fileForRename = null
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { fileForRename = null }) { Text("Cancel") } }
-        )
-    }
-
-    fileForEditInfo?.let { file ->
-        AlertDialog(
-            onDismissRequest = { fileForEditInfo = null },
-            title = { Text("Edit Info") },
-            text = {
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    label = { Text("Add a private note or tag") },
-                    maxLines = 3
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    prefs.edit().putString(file.absolutePath, noteText.trim()).apply()
-                    fileForEditInfo = null
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { fileForEditInfo = null }) { Text("Cancel") } }
+                .navigationBarsPadding()
+                .padding(bottom = 12.dp)
         )
     }
 }
 
 @Composable
-private fun DocumentRow(
-    file: File,
-    note: String?,
-    onClick: () -> Unit,
-    onRename: () -> Unit,
-    onShare: () -> Unit,
-    onInfo: () -> Unit,
-    onEditInfo: () -> Unit
-) {
-    var menuExpanded by remember { mutableStateOf(false) }
-    val sdf = remember { SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()) }
+private fun BrandTitle() {
+    val g = G
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text("Quick", fontFamily = Fonts.Script, fontWeight = FontWeight.Bold, fontSize = 42.sp, color = g.text)
+        Text("Read", fontFamily = Fonts.Script, fontWeight = FontWeight.Bold, fontSize = 42.sp, color = g.accent)
+    }
+}
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White.copy(alpha = 0.80f),
-        shadowElevation = 2.dp,
-        modifier = Modifier
+@Composable
+fun ScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    brand: Boolean = false,
+    actions: @Composable RowScope.() -> Unit = {}
+) {
+    val g = G
+    Row(
+        Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .clickable { onClick() }
+            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(Modifier.weight(1f)) {
+            if (brand) {
+                BrandTitle()
+            } else {
+                Text(title, color = g.text, fontFamily = Fonts.Display, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+            }
+            if (subtitle != null) {
+                Text(subtitle, color = g.sub, fontSize = 13.sp)
+            }
+        }
+        actions()
+    }
+}
+
+@Composable
+private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onSettings: () -> Unit) {
+    val docs by vm.docs.collectAsStateWithLifecycle()
+    val scanning by vm.scanning.collectAsStateWithLifecycle()
+    val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
+    val recents by vm.recents.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(-1) }
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    val types = remember { DocType.values().filter { it != DocType.IMAGE } }
+    val counts = remember(docs) { docs.groupingBy { it.type }.eachCount() }
+
+    val filtered = remember(docs, query, filter) {
+        docs.filter {
+            (filter < 0 || it.type == types[filter]) &&
+                (query.isBlank() || it.name.contains(query, ignoreCase = true))
+        }
+    }
+
+    val subtitle = when {
+        !hasAccess -> "File access is off"
+        scanning -> "Looking for documents… ${docs.size} found"
+        else -> "${docs.size} documents"
+    }
+
+    ScreenHeader("QuickRead", subtitle, brand = true) {
+        if (scanning) {
+            CircularProgressIndicator(
+                color = G.accent,
+                strokeWidth = 2.5.dp,
+                modifier = Modifier.padding(end = 12.dp).size(22.dp)
+            )
+        }
+        if (hasAccess) {
+            GlassIconButton(Icons.Rounded.Refresh, "Refresh", { vm.rescan() })
+            Spacer(Modifier.width(8.dp))
+        }
+        GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+    }
+
+    if (!hasAccess) {
+        AccessCard(onRequestAccess)
+        return
+    }
+
+    if (query.isBlank() && filter < 0 && recents.isNotEmpty()) {
+        ContinueCard(recents.first()) { vm.open(recents.first()) }
+    }
+
+    SearchField(query) { query = it }
+
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(vertical = 10.dp)
+    ) {
+        item { FilterChip("All  ${docs.size}", filter < 0) { filter = -1 } }
+        itemsIndexed(types) { i, t ->
+            val n = counts[t] ?: 0
+            if (n > 0) FilterChip("${t.title}  $n", filter == i) { filter = i }
+        }
+    }
+
+    if (filtered.isEmpty() && !scanning) {
+        EmptyState(if (docs.isEmpty()) "No documents found yet." else "Nothing matches your search.")
+    } else {
+        DocList(filtered, vm, wide)
+    }
+}
+
+@Composable
+private fun SimpleListTab(
+    title: String,
+    list: List<DocItem>,
+    empty: String,
+    vm: AppViewModel,
+    onSettings: () -> Unit
+) {
+    val wide = LocalConfiguration.current.screenWidthDp >= 600
+    ScreenHeader(title, "${list.size} documents") {
+        GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+    }
+    if (list.isEmpty()) EmptyState(empty) else DocList(list, vm, wide)
+}
+
+@Composable
+private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
+    if (wide) {
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(340.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 120.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(badgeColor(file.extension)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = file.extension.take(4).uppercase(Locale.getDefault()).ifEmpty { "FILE" },
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            gridItems(list, key = { it.key }) { d ->
+                DocRow(d, vm)
             }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = file.name,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = Color(0xFF0F172A)
-                )
-                Text(
-                    text = "${file.extension.uppercase(Locale.getDefault())} • ${formatSize(file.length())} • ${sdf.format(Date(file.lastModified()))}",
-                    fontSize = 12.sp,
-                    color = Color(0xFF64748B)
-                )
-                if (!note.isNullOrBlank()) {
-                    Text(
-                        text = note,
-                        fontSize = 11.sp,
-                        color = Color(0xFF0284C7),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "Options", tint = Color(0xFF475569))
-                }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Rename") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        onClick = { menuExpanded = false; onRename() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Share") },
-                        leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                        onClick = { menuExpanded = false; onShare() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Info") },
-                        leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                        onClick = { menuExpanded = false; onInfo() }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Edit info") },
-                        leadingIcon = { Icon(Icons.Rounded.NoteAlt, contentDescription = null) },
-                        onClick = { menuExpanded = false; onEditInfo() }
-                    )
-                }
+        }
+    } else {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            items(list, key = { it.key }) { d ->
+                DocRow(d, vm)
             }
         }
     }
 }
 
 @Composable
-private fun BottomBarItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = if (selected) Color(0xFF0284C7).copy(alpha = 0.14f) else Color.Transparent,
-        modifier = Modifier
-            .clip(RoundedCornerShape(24.dp))
-            .clickable { onClick() }
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (selected) Color(0xFF0284C7) else Color(0xFF475569),
-                modifier = Modifier.size(22.dp)
+private fun ContinueCard(doc: DocItem, onOpen: () -> Unit) {
+    val g = G
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 12.dp)
+            .fillMaxWidth()
+            .bounceClick(onOpen)
+            .glass(RoundedCornerShape(26.dp))
+            .background(
+                Brush.horizontalGradient(
+                    listOf(g.accent.copy(alpha = 0.22f), g.accent2.copy(alpha = 0.22f))
+                )
             )
-            Spacer(Modifier.height(2.dp))
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FileBadge(doc.type, 54.dp)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                text = label,
+                "CONTINUE READING",
+                color = g.accent,
                 fontSize = 11.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) Color(0xFF0284C7) else Color(0xFF475569)
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+            Text(
+                doc.name,
+                color = g.text,
+                fontFamily = Fonts.Reading,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                listOf(doc.type.title, formatSize(doc.size)).filter { it.isNotEmpty() }.joinToString("  ·  "),
+                color = g.sub,
+                fontSize = 12.sp
             )
         }
     }
 }
 
-private fun badgeColor(ext: String): Color = when (ext.lowercase(Locale.getDefault())) {
-    "pdf" -> Color(0xFFEF4444)
-    "doc", "docx" -> Color(0xFF2563EB)
-    "xls", "xlsx", "csv" -> Color(0xFF16A34A)
-    "ppt", "pptx" -> Color(0xFFEA580C)
-    "html", "htm" -> Color(0xFF9333EA)
-    "rtf", "odt" -> Color(0xFF0D9488)
-    else -> Color(0xFF64748B)
-}
-
-private fun formatSize(bytes: Long): String = when {
-    bytes >= 1024 * 1024 -> String.format(Locale.getDefault(), "%.1f MB", bytes / (1024f * 1024f))
-    bytes >= 1024 -> "${bytes / 1024} KB"
-    else -> "$bytes B"
-}
-
-private fun shareFile(context: Context, file: File) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.provider", file)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "*/*"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+@Composable
+private fun DocRow(doc: DocItem, vm: AppViewModel) {
+    val onOpen = { vm.open(doc) }
+    val g = G
+    val date = remember(doc.modified) { if (doc.modified > 0) "Modified " + fullDate(doc.modified) else "" }
+    val meta = listOf(doc.type.title, formatSize(doc.size)).filter { it.isNotEmpty() }.joinToString("  ·  ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .bounceClick(onOpen)
+            .glass(RoundedCornerShape(22.dp))
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FileBadge(doc.type, 48.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                doc.name,
+                color = g.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                meta,
+                color = g.sub,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (date.isNotEmpty()) {
+                Text(
+                    date,
+                    color = g.sub,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        DocMenuButton(doc, vm)
     }
-    context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
+}
+
+@Composable
+private fun SearchField(value: String, onChange: (String) -> Unit) {
+    val g = G
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .glass(CircleShape)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Rounded.Search, null, tint = g.sub, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) {
+                Text("Search documents", color = g.sub, fontSize = 16.sp)
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                textStyle = TextStyle(color = g.text, fontSize = 16.sp),
+                cursorBrush = SolidColor(g.accent),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (value.isNotEmpty()) {
+            Icon(
+                Icons.Rounded.Close,
+                "Clear",
+                tint = g.sub,
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable { onChange("") }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val g = G
+    val bg by animateColorAsState(
+        targetValue = if (selected) g.accent else Color.Transparent,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "chip"
+    )
+    Box(
+        Modifier
+            .bounceClick(onClick)
+            .glass(CircleShape)
+            .background(bg)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text,
+            color = if (selected) Color.White else g.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun EmptyState(text: String) {
+    Box(Modifier.fillMaxWidth().padding(top = 60.dp), contentAlignment = Alignment.TopCenter) {
+        Text(text, color = G.sub, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(32.dp))
+    }
+}
+
+@Composable
+private fun AccessCard(onRequestAccess: () -> Unit) {
+    val g = G
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 520.dp)
+                .padding(20.dp)
+                .fillMaxWidth()
+                .glass(RoundedCornerShape(30.dp))
+                .padding(26.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Icon(Icons.Rounded.Lock, null, tint = g.accent, modifier = Modifier.size(46.dp))
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "Allow file access",
+                color = g.text,
+                fontFamily = Fonts.Display,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "QuickRead needs just one permission – access to files – so it can find your PDFs, " +
+                    "Word, Excel, PowerPoint, HTML and text files on this device.\n\n" +
+                    "The app has no internet permission at all. Nothing ever leaves your device.",
+                color = g.sub,
+                fontSize = 14.sp,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(22.dp))
+            PillButton("Allow access", onRequestAccess)
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(vm: AppViewModel, onRequestAccess: () -> Unit, onBack: () -> Unit) {
+    val g = G
+    val theme by vm.theme.collectAsStateWithLifecycle()
+    val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
+    val docs by vm.docs.collectAsStateWithLifecycle()
+
+    Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GlassIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+        Spacer(Modifier.width(12.dp))
+        Text("Settings", color = g.text, fontFamily = Fonts.Display, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+    }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .widthIn(max = 720.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            SettingsCard("Appearance") {
+                Segmented(listOf("System", "Light", "Dark"), theme) { vm.setTheme(it) }
+            }
+            SettingsCard("File access") {
+                Text(
+                    if (hasAccess) "Granted – QuickRead can find documents on this device."
+                    else "Not granted yet.",
+                    color = g.sub,
+                    fontSize = 14.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                if (!hasAccess) {
+                    PillButton("Allow access", onRequestAccess)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PillButton("Refresh list", { vm.rescan() }, filled = false)
+                        Spacer(Modifier.width(12.dp))
+                        Text("${docs.size} found", color = g.sub, fontSize = 14.sp)
+                    }
+                }
+            }
+            SettingsCard("Privacy") {
+                Text(
+                    "• No internet permission – the app cannot go online.\n" +
+                        "• No accounts, no ads, no analytics.\n" +
+                        "• Password-protected PDFs are unlocked on-device; the password is never stored.\n" +
+                        "• HTML pages are shown with scripts and network loads turned off.",
+                    color = g.sub,
+                    fontSize = 14.sp
+                )
+            }
+            SettingsCard("About") {
+                Text(
+                    "QuickRead 1.2 · MIT licensed, open source.\n" +
+                        "Created by MetaVault-IN · Designed with Claude (Anthropic).\n" +
+                        "PDF tools use PdfBox-Android (Apache-2.0).\n" +
+                        "Android ${Build.VERSION.RELEASE}",
+                    color = g.sub,
+                    fontSize = 14.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable () -> Unit) {
+    val g = G
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(26.dp))
+            .padding(18.dp)
+    ) {
+        Text(title, color = g.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(10.dp))
+        content()
+    }
+}
+
+@Composable
+private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modifier: Modifier = Modifier) {
+    val g = G
+    Row(
+        modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 520.dp)
+            .glass(CircleShape)
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        HomeTab.values().forEach { t ->
+            val sel = t == selected
+            val bg by animateColorAsState(
+                targetValue = if (sel) g.accent.copy(alpha = 0.22f) else Color.Transparent,
+                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                label = "tabBg"
+            )
+            val tint by animateColorAsState(
+                targetValue = if (sel) g.accent else g.sub,
+                label = "tabTint"
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(CircleShape)
+                    .background(bg)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onSelect(t) }
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Icon(t.icon, t.title, tint = tint, modifier = Modifier.size(24.dp))
+                Text(t.title, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
 }

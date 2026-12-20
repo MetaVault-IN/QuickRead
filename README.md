@@ -43,3 +43,11 @@ Needs Android 8.0 or newer.
 
 ## Licence
 MIT. Feedback and bug reports are welcome in the Issues tab.
+
+
+## What's new in 1.2
+- Read PDF, DOCX, XLSX, PPTX, ODT, RTF, HTML, CSV and TXT, with search inside every document (PDF matches are highlighted).
+- Three tabs: Library, Recent, Tools. Settings is at the top right.
+- A three-dots menu on every document: Rename, Share, Info, Edit information.
+- Nine free offline PDF tools: Merge, Split, Compress, PDF to Word, Word to PDF, JPG to PDF, PDF to JPG, Protect, Unlock.
+- Results are saved in Documents/QuickRead (pictures in Pictures/QuickRead).
