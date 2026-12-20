@@ -78,7 +78,7 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
             search.reset()
         } else vm.close()
     }
-    val canSearch = doc.type != DocType.PDF && doc.type != DocType.IMAGE
+    val canSearch = doc.type != DocType.IMAGE
     val canZoom = doc.type == DocType.TEXT || doc.type == DocType.CSV || doc.type == DocType.WORD ||
         doc.type == DocType.ODT || doc.type == DocType.RTF || (doc.type == DocType.HTML)
 
@@ -126,7 +126,7 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
         if (canSearch && search.open) SearchBar(search)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (doc.type) {
-                DocType.PDF -> PdfViewer(doc)
+                DocType.PDF -> PdfViewer(doc, search)
                 DocType.IMAGE -> ImageViewer(doc)
                 else -> {
                     val ctx = LocalContext.current
@@ -174,7 +174,7 @@ private fun SearchBar(s: SearchState) {
         }
         if (s.query.isNotBlank()) {
             Text(
-                if (s.total == 0) "0" else "${s.current}/${s.total}",
+                s.note ?: if (s.total == 0) "No results" else "${s.current}/${s.total}",
                 color = g.sub,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 8.dp)
