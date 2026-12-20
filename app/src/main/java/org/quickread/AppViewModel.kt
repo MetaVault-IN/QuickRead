@@ -19,6 +19,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val hasAccess = MutableStateFlow(false)
     val recents = MutableStateFlow(prefs.recents())
     val favorites = MutableStateFlow(prefs.favorites())
+    val logs = MutableStateFlow(prefs.logs())
     val theme = MutableStateFlow(prefs.theme)
     val opened = MutableStateFlow<DocItem?>(null)
     val message = MutableStateFlow<String?>(null)
@@ -84,7 +85,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun addLog(message: String) {
+        val l = (listOf(System.currentTimeMillis() to message) + logs.value).take(100)
+        logs.value = l
+        prefs.saveLogs(l)
+    }
+
+    fun clearLogs() {
+        logs.value = emptyList()
+        prefs.saveLogs(emptyList())
+    }
+
     fun open(doc: DocItem) {
+        addLog("Opened file: " + doc.name)
         val list = (listOf(doc) + recents.value.filter { it.key != doc.key }).take(20)
         recents.value = list
         prefs.saveRecents(list)

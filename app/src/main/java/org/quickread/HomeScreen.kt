@@ -428,16 +428,7 @@ private fun SettingsTab(vm: AppViewModel, onRequestAccess: () -> Unit) {
                     fontSize = 14.sp
                 )
             }
-            SettingsCard("About") {
-                Text(
-                    "QuickRead 1.1 · MIT licensed, open source.\n" +
-                        "Created by MetaVault-IN · Designed with Claude (Anthropic).\n" +
-                        "PDF unlock uses PdfBox-Android (Apache-2.0).\n" +
-                        "Android ${Build.VERSION.RELEASE}",
-                    color = g.sub,
-                    fontSize = 14.sp
-                )
-            }
+            AppLogsCard(vm)
         }
     }
 }
@@ -493,6 +484,46 @@ private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modif
             ) {
                 Icon(t.icon, t.title, tint = tint, modifier = Modifier.size(24.dp))
                 Text(t.title, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLogsCard(vm: AppViewModel) {
+    val g = G
+    val logs by vm.logs.collectAsStateWithLifecycle()
+    var show by remember { mutableStateOf(false) }
+    val fmt = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    SettingsCard("App logs") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                if (show) "Hide" else "Show (${logs.size})",
+                color = g.accent,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { show = !show }.padding(vertical = 6.dp, horizontal = 2.dp)
+            )
+            if (show && logs.isNotEmpty()) {
+                Spacer(Modifier.width(20.dp))
+                Text(
+                    "Clear",
+                    color = Color(0xFFFF453A),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { vm.clearLogs() }.padding(vertical = 6.dp, horizontal = 2.dp)
+                )
+            }
+        }
+        if (show) {
+            Spacer(Modifier.height(6.dp))
+            if (logs.isEmpty()) {
+                Text("Nothing yet.", color = g.sub, fontSize = 13.sp)
+            }
+            logs.forEach { e ->
+                Text(e.second, color = g.text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(fmt.format(Date(e.first)), color = g.sub, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
             }
         }
     }

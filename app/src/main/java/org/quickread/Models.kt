@@ -163,6 +163,22 @@ class Prefs(ctx: Context) {
         sp.edit().putString("recents", arr.toString()).apply()
     }
 
+    fun logs(): List<Pair<Long, String>> = try {
+        val arr = JSONArray(sp.getString("logs", "[]") ?: "[]")
+        (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            o.getLong("t") to o.getString("m")
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun saveLogs(list: List<Pair<Long, String>>) {
+        val arr = JSONArray()
+        list.forEach { arr.put(JSONObject().put("t", it.first).put("m", it.second)) }
+        sp.edit().putString("logs", arr.toString()).apply()
+    }
+
     fun favorites(): Set<String> = sp.getStringSet("favs", emptySet())?.toSet() ?: emptySet()
 
     fun saveFavorites(s: Set<String>) {
