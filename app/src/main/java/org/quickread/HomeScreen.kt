@@ -44,7 +44,6 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -74,8 +73,6 @@ import java.util.Date
 
 enum class HomeTab(val title: String, val icon: ImageVector) {
     Library("Library", Icons.Rounded.Home),
-    Recent("Recent", Icons.Rounded.DateRange),
-    Starred("Starred", Icons.Rounded.Star),
     Settings("Settings", Icons.Rounded.Settings)
 }
 
@@ -87,31 +84,11 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Library) }
-    val recents by vm.recents.collectAsStateWithLifecycle()
-    val docs by vm.docs.collectAsStateWithLifecycle()
-    val favs by vm.favorites.collectAsStateWithLifecycle()
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
                 HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick)
-                HomeTab.Recent -> SimpleListTab(
-                    title = "Recent",
-                    list = recents,
-                    empty = "Documents you open will appear here.",
-                    vm = vm,
-                    onPick = onPick
-                )
-                HomeTab.Starred -> {
-                    val starred = (docs + recents).distinctBy { it.key }.filter { it.key in favs }
-                    SimpleListTab(
-                        title = "Starred",
-                        list = starred,
-                        empty = "Tap the star on any document to keep it here.",
-                        vm = vm,
-                        onPick = onPick
-                    )
-                }
                 HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
             }
         }
@@ -168,7 +145,6 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
     val docs by vm.docs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
-    val recents by vm.recents.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(-1) }
     val wide = LocalConfiguration.current.screenWidthDp >= 600
@@ -208,10 +184,6 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
         return
     }
 
-    if (query.isBlank() && filter < 0 && recents.isNotEmpty()) {
-        ContinueCard(recents.first()) { vm.open(recents.first()) }
-    }
-
     SearchField(query) { query = it }
 
     LazyRow(
@@ -234,23 +206,7 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
 }
 
 @Composable
-private fun SimpleListTab(
-    title: String,
-    list: List<DocItem>,
-    empty: String,
-    vm: AppViewModel,
-    onPick: () -> Unit
-) {
-    val wide = LocalConfiguration.current.screenWidthDp >= 600
-    ScreenHeader(title, "${list.size} documents") {
-        GlassIconButton(Icons.Rounded.Add, "Open a file", onPick)
-    }
-    if (list.isEmpty()) EmptyState(empty) else DocList(list, vm, wide)
-}
-
-@Composable
 private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
-    val favs by vm.favorites.collectAsStateWithLifecycle()
     if (wide) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(340.dp),
@@ -260,7 +216,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             gridItems(list, key = { it.key }) { d ->
-                DocRow(d, d.key in favs, { vm.open(d) }, { vm.toggleFavorite(d) })
+                DocRow(d) { vm.open(d) }
             }
         }
     } else {
@@ -270,60 +226,14 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(list, key = { it.key }) { d ->
-                DocRow(d, d.key in favs, { vm.open(d) }, { vm.toggleFavorite(d) })
+                DocRow(d) { vm.open(d) }
             }
         }
     }
 }
 
 @Composable
-private fun ContinueCard(doc: DocItem, onOpen: () -> Unit) {
-    val g = G
-    Row(
-        Modifier
-            .padding(horizontal = 16.dp)
-            .padding(bottom = 12.dp)
-            .fillMaxWidth()
-            .bounceClick(onOpen)
-            .glass(RoundedCornerShape(26.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(g.accent.copy(alpha = 0.22f), g.accent2.copy(alpha = 0.22f))
-                )
-            )
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FileBadge(doc.type, 54.dp)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                "CONTINUE READING",
-                color = g.accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.2.sp
-            )
-            Text(
-                doc.name,
-                color = g.text,
-                fontFamily = Fonts.Reading,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                listOf(doc.type.title, formatSize(doc.size)).filter { it.isNotEmpty() }.joinToString("  ·  "),
-                color = g.sub,
-                fontSize = 12.sp
-            )
-        }
-    }
-}
-
-@Composable
-private fun DocRow(doc: DocItem, fav: Boolean, onOpen: () -> Unit, onFav: () -> Unit) {
+private fun DocRow(doc: DocItem, onOpen: () -> Unit) {
     val g = G
     val date = remember(doc.modified) {
         if (doc.modified > 0) DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.modified)) else ""
@@ -356,16 +266,6 @@ private fun DocRow(doc: DocItem, fav: Boolean, onOpen: () -> Unit, onFav: () -> 
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(
-            Icons.Rounded.Star,
-            contentDescription = "Star",
-            tint = if (fav) Color(0xFFFFD60A) else g.sub.copy(alpha = 0.45f),
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onFav)
-                .padding(10.dp)
-        )
     }
 }
 
