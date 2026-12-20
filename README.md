@@ -20,7 +20,7 @@ A free, open-source document viewer for Android phones and tablets. Fast, light 
 - HTML pages are shown with scripts and network loads turned off
 
 ## Download and install
-1. Open the [Releases page](https://github.com/MetaVault-IN/Glass-Reader/releases) and download **QuickRead.apk**.
+1. Open the [Releases page](https://github.com/MetaVault-IN/QuickRead/releases) and download **QuickRead.apk**.
 2. Open it and allow "Install unknown apps" if your phone asks.
 3. Open the app and switch on file access.
 

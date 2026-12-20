@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import java.io.File
 import java.nio.file.Files

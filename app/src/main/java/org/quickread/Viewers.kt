@@ -1,9 +1,7 @@
-package org.glassreader
+package org.quickread
 
-import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,9 +10,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,9 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Warning
@@ -50,23 +44,43 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import java.io.File
 
 @Composable
 private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
-    BackHandler { vm.close() }
     val g = G
-    var textSp by rememberSaveable(doc.key) { mutableStateOf(15) }
+    val search = remember(doc.key) { SearchState() }
+    var textSp by rememberSaveable(doc.key) { mutableStateOf(100) }   // zoom percent
     var htmlSource by rememberSaveable(doc.key) { mutableStateOf(false) }
+    BackHandler {
+        if (search.open) {
+            search.open = false
+            search.reset()
+        } else vm.close()
+    }
+    val canSearch = doc.type != DocType.PDF && doc.type != DocType.IMAGE
+    val canZoom = doc.type == DocType.TEXT || doc.type == DocType.CSV || doc.type == DocType.WORD ||
+        doc.type == DocType.ODT || doc.type == DocType.RTF || (doc.type == DocType.HTML)
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -92,39 +106,88 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
                     fontSize = 12.sp
                 )
             }
-            ViewerActions(doc, textSp, { textSp = it }, htmlSource, { htmlSource = it })
+            if (canZoom) {
+                GlassTextButton("A−", { textSp = (textSp - 10).coerceAtLeast(60) })
+                Spacer(Modifier.width(6.dp))
+                GlassTextButton("A+", { textSp = (textSp + 10).coerceAtMost(250) })
+                Spacer(Modifier.width(6.dp))
+            }
+            if (doc.type == DocType.HTML) {
+                GlassTextButton(if (htmlSource) "Page" else "Source", { htmlSource = !htmlSource })
+                Spacer(Modifier.width(6.dp))
+            }
+            if (canSearch) {
+                GlassIconButton(Icons.Rounded.Search, "Search", {
+                    if (search.open) search.reset()
+                    search.open = !search.open
+                })
+            }
         }
+        if (canSearch && search.open) SearchBar(search)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (doc.type) {
                 DocType.PDF -> PdfViewer(doc)
-                DocType.WORD -> DocxViewer(doc)
-                DocType.SHEET -> XlsxViewer(doc)
-                DocType.SLIDES -> PptxViewer(doc)
-                DocType.HTML -> if (htmlSource) TextViewer(doc, textSp) else HtmlViewer(doc)
-                DocType.TEXT -> TextViewer(doc, textSp)
                 DocType.IMAGE -> ImageViewer(doc)
+                else -> {
+                    val ctx = LocalContext.current
+                    val src = htmlSource && doc.type == DocType.HTML
+                    AsyncContent(doc.key to src, { buildViewFile(ctx, doc, src) }) { f ->
+                        val wide = doc.type != DocType.SHEET && doc.type != DocType.CSV
+                        val zoom = if (canZoom) textSp else 100
+                        WebDocViewer(f, wide, zoom, search)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.ViewerActions(
-    doc: DocItem,
-    textSp: Int,
-    onTextSp: (Int) -> Unit,
-    htmlSource: Boolean,
-    onHtmlSource: (Boolean) -> Unit
-) {
-    val showText = doc.type == DocType.TEXT || (doc.type == DocType.HTML && htmlSource)
-    if (showText) {
-        GlassTextButton("A−", { onTextSp((textSp - 1).coerceAtLeast(10)) })
-        Spacer(Modifier.width(8.dp))
-        GlassTextButton("A+", { onTextSp((textSp + 1).coerceAtMost(30)) })
-    }
-    if (doc.type == DocType.HTML) {
-        Spacer(Modifier.width(8.dp))
-        GlassTextButton(if (htmlSource) "Page" else "Source", { onHtmlSource(!htmlSource) })
+private fun SearchBar(s: SearchState) {
+    val g = G
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(bottom = 8.dp)
+            .glass(RoundedCornerShape(22.dp))
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (s.query.isEmpty()) Text("Search in document", color = g.sub, fontSize = 15.sp)
+            BasicTextField(
+                value = s.query,
+                onValueChange = {
+                    s.query = it
+                    s.onQuery(it)
+                },
+                singleLine = true,
+                textStyle = TextStyle(color = g.text, fontSize = 16.sp),
+                cursorBrush = SolidColor(g.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { s.onNav(true) }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus)
+            )
+        }
+        if (s.query.isNotBlank()) {
+            Text(
+                if (s.total == 0) "0" else "${s.current}/${s.total}",
+                color = g.sub,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(horizontal = 8.dp)
+            )
+        }
+        GlassIconButton(Icons.Rounded.KeyboardArrowUp, "Previous", { s.onNav(false) })
+        Spacer(Modifier.width(6.dp))
+        GlassIconButton(Icons.Rounded.KeyboardArrowDown, "Next", { s.onNav(true) })
+        Spacer(Modifier.width(6.dp))
+        GlassIconButton(Icons.Rounded.Close, "Close search", {
+            s.reset()
+            s.open = false
+        })
     }
 }
 
@@ -167,98 +230,10 @@ fun ErrorBox(message: String?) {
             Spacer(Modifier.padding(4.dp))
             Text(
                 (message ?: "Unknown error") +
-                    "\n\nIf the file is an Office document protected by a password, remove the protection first – " +
-                    "only password-protected PDFs can be unlocked.",
+                    "\n\nPassword-protected Office files can't be opened – only password-protected PDFs can be unlocked.",
                 color = g.sub,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-// ---------------------------------------------------------------- Text
-
-private fun readTextLines(ctx: android.content.Context, doc: DocItem): List<String> {
-    val out = ArrayList<String>()
-    var total = 0L
-    openStream(ctx, doc).bufferedReader(Charsets.UTF_8).use { r ->
-        while (true) {
-            val line = r.readLine() ?: break
-            if (line.length > 2000) line.chunked(2000).forEach { out.add(it) } else out.add(line)
-            total += line.length + 1
-            if (total > 12_000_000L) {
-                out.add("")
-                out.add("[ File truncated – too large to display completely ]")
-                break
-            }
-        }
-    }
-    return out
-}
-
-@Composable
-fun TextViewer(doc: DocItem, textSp: Int) {
-    val ctx = LocalContext.current
-    val g = G
-    AsyncContent(doc.key, { readTextLines(ctx, doc) }) { lines ->
-        SelectionContainer {
-            LazyColumn(
-                Modifier
-                    .fillMaxSize()
-                    .padding(start = 12.dp, end = 12.dp, bottom = navBottom() + 8.dp)
-                    .glass(RoundedCornerShape(22.dp)),
-                contentPadding = PaddingValues(16.dp)
-            ) {
-                items(lines.size) { i ->
-                    val l = lines[i]
-                    Text(
-                        if (l.isEmpty()) " " else l,
-                        color = g.text,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = textSp.sp,
-                        lineHeight = (textSp * 1.45f).sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------- HTML
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-fun HtmlViewer(doc: DocItem) {
-    val ctx = LocalContext.current
-    AsyncContent(doc.key, {
-        openStream(ctx, doc).bufferedReader(Charsets.UTF_8).use { it.readText() }.take(8_000_000)
-    }) { html ->
-        val base = doc.path?.let { "file://" + (File(it).parent ?: "") + "/" }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(start = 12.dp, end = 12.dp, bottom = navBottom() + 8.dp)
-                .clip(RoundedCornerShape(22.dp))
-                .background(androidx.compose.ui.graphics.Color.White)
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { c ->
-                    WebView(c).apply {
-                        settings.javaScriptEnabled = false      // no scripts
-                        settings.blockNetworkLoads = true       // guaranteed offline
-                        settings.allowFileAccess = base != null // local images / css next to the file
-                        settings.allowContentAccess = false
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-                        setBackgroundColor(android.graphics.Color.WHITE)
-                        loadDataWithBaseURL(base, html, "text/html", "UTF-8", null)
-                    }
-                },
-                onRelease = { it.destroy() }
             )
         }
     }

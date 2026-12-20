@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "org.glassreader"
+    namespace = "org.quickread"
     compileSdk = 34
 
     defaultConfig {
         applicationId = "org.quickread.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         // Keep only English strings from libraries -> smaller APK.
         resourceConfigurations += listOf("en")
     }

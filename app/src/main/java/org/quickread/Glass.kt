@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing

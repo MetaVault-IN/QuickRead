@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import android.content.Context
 import android.graphics.Bitmap

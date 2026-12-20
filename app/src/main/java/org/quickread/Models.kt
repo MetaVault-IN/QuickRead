@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import android.content.Context
 import android.net.Uri
@@ -20,10 +20,13 @@ enum class DocType(
 ) {
     PDF("PDF", "PDF", Color(0xFFFF453A), setOf("pdf")),
     WORD("DOC", "Word", Color(0xFF0A84FF), setOf("docx")),
-    SHEET("XLS", "Sheets", Color(0xFF30D158), setOf("xlsx")),
+    SHEET("XLS", "Excel", Color(0xFF30D158), setOf("xlsx")),
     SLIDES("PPT", "Slides", Color(0xFFFF9F0A), setOf("pptx")),
     HTML("HTML", "Web", Color(0xFFBF5AF2), setOf("html", "htm", "xhtml")),
-    TEXT("TXT", "Text", Color(0xFF8E8E93), setOf("txt", "md", "markdown", "log", "csv", "tsv", "json", "xml")),
+    TEXT("TXT", "Text", Color(0xFF8E8E93), setOf("txt", "md", "markdown", "log", "json", "xml")),
+    CSV("CSV", "CSV", Color(0xFF00B894), setOf("csv", "tsv")),
+    RTF("RTF", "RTF", Color(0xFF5E5CE6), setOf("rtf")),
+    ODT("ODT", "ODT", Color(0xFF32ADE6), setOf("odt")),
     IMAGE("IMG", "Images", Color(0xFF5AC8FA), setOf("jpg", "jpeg", "png", "webp", "gif", "bmp"));
 
     companion object {
@@ -40,6 +43,9 @@ enum class DocType(
                 mime.contains("wordprocessingml") -> WORD
                 mime.contains("spreadsheetml") -> SHEET
                 mime.contains("presentationml") -> SLIDES
+                mime == "application/vnd.oasis.opendocument.text" -> ODT
+                mime == "application/rtf" || mime == "text/rtf" -> RTF
+                mime == "text/csv" || mime == "text/comma-separated-values" || mime == "text/tab-separated-values" -> CSV
                 mime == "text/html" || mime == "application/xhtml+xml" -> HTML
                 mime.startsWith("text/") || mime == "application/json" || mime == "application/xml" -> TEXT
                 mime.startsWith("image/") -> IMAGE
@@ -136,7 +142,7 @@ fun formatSize(b: Long): String = when {
 }
 
 class Prefs(ctx: Context) {
-    private val sp = ctx.getSharedPreferences("glassreader", Context.MODE_PRIVATE)
+    private val sp = ctx.getSharedPreferences("quickread", Context.MODE_PRIVATE)
 
     var theme: Int
         get() = sp.getInt("theme", 0)

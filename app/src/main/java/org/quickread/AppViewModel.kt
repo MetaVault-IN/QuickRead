@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import android.app.Application
 import android.os.Environment

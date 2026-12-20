@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState

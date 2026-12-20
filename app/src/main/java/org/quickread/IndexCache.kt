@@ -1,4 +1,4 @@
-package org.glassreader
+package org.quickread
 
 import android.content.Context
 import java.io.File
@@ -8,7 +8,7 @@ import java.io.File
  * and the phone does not have to walk through all storage every time (saves battery).
  */
 object IndexCache {
-    private fun file(ctx: Context) = File(ctx.filesDir, "index.tsv")
+    private fun file(ctx: Context) = File(ctx.filesDir, "index2.tsv")
 
     fun ageMs(ctx: Context): Long {
         val f = file(ctx)
