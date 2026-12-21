@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
                             ViewerScreen(doc, vm)
                         }
                     }
+                    NoticeHost(Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
                 }
             }
         }
@@ -175,7 +176,7 @@ class MainActivity : ComponentActivity() {
         val d = docFromUri(this, uri)
         if (d == null) {
             vm.addLog("Unsupported file type tried")
-            android.widget.Toast.makeText(this, "Unsupported file type", android.widget.Toast.LENGTH_SHORT).show()
+            Notice.show("Unsupported file type")
         } else {
             vm.open(d)
         }

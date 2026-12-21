@@ -343,7 +343,7 @@ private fun CopyTextDialog(doc: DocItem, search: SearchState, vm: AppViewModel, 
     fun copied(label: String, value: String) {
         clipboard.setText(androidx.compose.ui.text.AnnotatedString(value))
         vm.addLog("Copied text ($label) from " + doc.name)
-        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+        Notice.show("Copied")
     }
     AlertDialog(
         onDismissRequest = onClose,
@@ -388,7 +388,7 @@ private fun CopyTextDialog(doc: DocItem, search: SearchState, vm: AppViewModel, 
                             }
                             busy = false
                             if (all.isBlank()) {
-                                android.widget.Toast.makeText(ctx, "No selectable text found", android.widget.Toast.LENGTH_SHORT).show()
+                                Notice.show("No selectable text found")
                             } else {
                                 copied("all pages", all)
                                 onClose()

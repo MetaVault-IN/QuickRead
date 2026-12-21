@@ -212,7 +212,7 @@ fun AesTab(vm: AppViewModel, header: @Composable () -> Unit) {
 private fun copyText(ctx: Context, label: String, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
-    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+    Notice.show("Copied")
 }
 
 @Composable

@@ -74,7 +74,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (!hasAccess.value || !cacheLoaded || autoChecked) return
         autoChecked = true
         val stale = IndexCache.ageMs(getApplication<Application>()) > 7L * 24 * 60 * 60 * 1000
-        if (docs.value.isEmpty() || stale) rescan()
+        if (docs.value.isEmpty() || stale || !IndexCache.isTrusted(getApplication<Application>())) rescan()
     }
 
     private var interrupted = false
@@ -105,19 +105,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         job = viewModelScope.launch(Dispatchers.IO) {
             // run the long file walk at low priority so the phone stays cool and the screen smooth
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
+            val app = getApplication<Application>()
             @Suppress("DEPRECATION")
             val root = Environment.getExternalStorageDirectory()
-            val result = try {
-                FileScanner.scan(root, { docs.value = it }, { isActive })
+            try {
+                val readable = FileScanner.canReadRoot(root)
+                // 1) the phone's own file list: instant
+                val quick = FileScanner.fromMediaStore(app)
+                if (quick.isNotEmpty()) docs.value = quick.sortedByDescending { it.modified }
+                // 2) walk the folders to find anything the phone's list does not know yet
+                val walked = if (readable) FileScanner.scan(root, { part ->
+                    val m = HashMap<String, DocItem>()
+                    for (d in quick) d.path?.let { m[it] = d }
+                    for (d in part) d.path?.let { m[it] = d }
+                    docs.value = m.values.sortedByDescending { it.modified }
+                }, { isActive }) else emptyList()
+                if (isActive) {
+                    val m = HashMap<String, DocItem>()
+                    for (d in quick) d.path?.let { m[it] = d }
+                    for (d in walked) d.path?.let { m[it] = d }
+                    val sorted = m.values.sortedByDescending { it.modified }
+                    docs.value = sorted
+                    addLog(
+                        "File scan finished: " + sorted.size + " documents (phone list " + quick.size +
+                            ", folders " + walked.size + ", storage readable " + readable + ")"
+                    )
+                    if (!readable && sorted.isEmpty()) {
+                        addLog("ERROR [scan] Storage cannot be read yet. Close the app fully and open it again.")
+                    }
+                    // only remember a scan that could really read the phone
+                    if (readable || sorted.isNotEmpty()) {
+                        IndexCache.save(app, sorted)
+                        IndexCache.markTrusted(app)
+                    }
+                }
+            } catch (e: Throwable) {
+                AppLog.error("scan", e)
             } finally {
+                if (isActive) scanning.value = false
                 runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) }
-            }
-            if (isActive) {
-                val sorted = result.sortedByDescending { it.modified }
-                docs.value = sorted
-                IndexCache.save(getApplication<Application>(), sorted)
-                scanning.value = false
-                addLog("File scan finished: " + sorted.size + " documents")
             }
         }
     }

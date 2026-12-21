@@ -74,15 +74,18 @@ enum class Tool(
     val mimes: Array<String>,
     val icon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
-    Merge("Merge PDF", "Combine several PDFs into one", "A+B", Color(0xFF30D158), true, arrayOf("application/pdf")),
-    Split("Split PDF", "Cut pages or ranges into new PDFs", "A|B", Color(0xFFFF2D6F), false, arrayOf("application/pdf")),
-    Compress("Compress PDF", "Make the file size smaller", "ZIP", Color(0xFF0A84FF), false, arrayOf("application/pdf")),
-    PdfToWord("PDF to Word", "Turn PDF text into a .docx file", "DOC", Color(0xFFFFC400), false, arrayOf("application/pdf")),
-    WordToPdf("Word to PDF", "Word, ODT or RTF into a PDF", "PDF", Color(0xFFA855F7), false, arrayOf("*/*")),
-    JpgToPdf("JPG to PDF", "Pictures into one PDF", "JPG", Color(0xFF00B894), true, arrayOf("image/jpeg", "image/png", "image/webp")),
-    PdfToJpg("PDF to JPG", "Save every page as a picture", "IMG", Color(0xFFFF453A), false, arrayOf("application/pdf")),
+    Merge("Merge PDF", "Combine several PDFs into one", "A+B", Color(0xFF30D158), true, arrayOf("application/pdf"), ToolIcons.Merge),
+    Split("Split PDF", "Cut pages or ranges into new PDFs", "A|B", Color(0xFFFF2D6F), false, arrayOf("application/pdf"), ToolIcons.Split),
+    Compress("Compress PDF", "Make the file size smaller", "ZIP", Color(0xFF0A84FF), false, arrayOf("application/pdf"), ToolIcons.Compress),
+    PdfToWord("PDF to Word", "Turn PDF text into a .docx file", "DOC", Color(0xFFFFC400), false, arrayOf("application/pdf"), ToolIcons.Doc),
+    WordToPdf("Word to PDF", "Word, ODT or RTF into a PDF", "PDF", Color(0xFFA855F7), false, arrayOf("*/*"), ToolIcons.Pdf),
+    JpgToPdf("JPG to PDF", "Pictures into one PDF", "JPG", Color(0xFF00B894), true, arrayOf("image/jpeg", "image/png", "image/webp"), ToolIcons.Image),
+    PdfToJpg("PDF to JPG", "Save every page as a picture", "IMG", Color(0xFFFF453A), false, arrayOf("application/pdf"), ToolIcons.Image),
     Protect("Protect PDF", "Lock a PDF with a password", "", Color(0xFF5E5CE6), false, arrayOf("application/pdf"), Icons.Rounded.Lock),
-    Unlock("Unlock PDF", "Remove a PDF password", "", Color(0xFFFF9F0A), false, arrayOf("application/pdf"), LockOpenIcon)
+    Unlock("Unlock PDF", "Remove a PDF password", "", Color(0xFFFF9F0A), false, arrayOf("application/pdf"), LockOpenIcon),
+    ESign("E-Signature", "Sign a PDF with your finger", "SIGN", Color(0xFF64D2FF), false, arrayOf("application/pdf"), ToolIcons.Edit),
+    Cut("Cut page", "Cut every page into two pages", "CUT", Color(0xFF84CC16), false, arrayOf("application/pdf"), ToolIcons.Cut),
+    Crop("Crop page", "Trim the edges of a page", "CROP", Color(0xFFE11D48), false, arrayOf("application/pdf"), ToolIcons.Crop)
 }
 
 @Composable
@@ -113,14 +116,15 @@ fun ToolsTab(vm: AppViewModel, header: @Composable () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             val tools = Tool.values().toList()
-            for (r in 0 until 3) {
+            for (rowTools in tools.chunked(3)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    for (c in 0 until 3) {
-                        ToolTile(tools[r * 3 + c], Modifier.weight(1f)) {
-                            vm.addLog("Opened tool: " + tools[r * 3 + c].title)
-                            active = tools[r * 3 + c]
+                    for (tl in rowTools) {
+                        ToolTile(tl, Modifier.weight(1f)) {
+                            vm.addLog("Opened tool: " + tl.title)
+                            active = tl
                         }
                     }
+                    for (k in rowTools.size until 3) Spacer(Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(10.dp))
             }
@@ -179,6 +183,8 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
     var state by remember(tool) { mutableStateOf<RunState>(RunState.Idle) }
     var pages by remember(tool) { mutableStateOf(0) }
     var option by remember(tool) { mutableStateOf(if (tool == Tool.Compress) 1 else 0) }
+    var customKb by remember(tool) { mutableStateOf("300") }
+    val st = remember(tool) { EditState() }
     var ranges by remember(tool) { mutableStateOf("") }
     var pw by remember(tool) { mutableStateOf("") }
     var pw2 by remember(tool) { mutableStateOf("") }
@@ -194,6 +200,15 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
             if (!tool.multi) files.clear()
             files.addAll(copied)
             state = RunState.Idle
+            if ((tool == Tool.ESign || tool == Tool.Crop || tool == Tool.Cut) && files.isNotEmpty()) {
+                st.page = 0
+                try {
+                    st.pageCount = withContext(Dispatchers.IO) { PdfTools.rendererPageCount(files[0]) }
+                } catch (e: Throwable) {
+                    files.clear()
+                    state = RunState.Failed("This PDF could not be opened. If it has a password, unlock it first with Unlock PDF.")
+                }
+            }
             if (tool == Tool.Split && files.isNotEmpty()) {
                 pages = withContext(Dispatchers.IO) { PdfTools.pageCount(ctx, files[0]) }
             }
@@ -205,6 +220,8 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
         val inputs = files.toList()
         val opt = option
         val rng = ranges
+        val kb = customKb.toIntOrNull() ?: 0
+        val sigBmp = st.sig
         val pass = pw
         scope.launch {
             val r = withContext(Dispatchers.IO) {
@@ -217,7 +234,15 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
                                 ?: throw ToolException("Write pages like 1-3, 5, 8-10 (this PDF has $pages pages)."))
                             PdfTools.split(ctx, inputs[0], list, prog)
                         }
-                        Tool.Compress -> PdfTools.compress(ctx, inputs[0], opt, prog)
+                        Tool.Compress -> PdfTools.compress(ctx, inputs[0], opt, kb, prog)
+                        Tool.ESign -> PdfTools.sign(
+                            ctx, inputs[0], sigBmp ?: throw ToolException("Draw your signature first."),
+                            if (st.allPages) null else st.page, st.sx, st.sy, st.sw, prog
+                        )
+                        Tool.Cut -> PdfTools.cut(ctx, inputs[0], st.vertical, st.cutPos, prog)
+                        Tool.Crop -> PdfTools.crop(
+                            ctx, inputs[0], st.l, st.t, st.r, st.b, if (st.allPages) null else st.page, prog
+                        )
                         Tool.PdfToWord -> PdfTools.pdfToWord(ctx, inputs[0], prog)
                         Tool.WordToPdf -> PdfTools.wordToPdf(ctx, inputs[0], prog)
                         Tool.JpgToPdf -> PdfTools.imagesToPdf(ctx, inputs, opt == 0, prog)
@@ -251,7 +276,10 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
     val pwOk = !needPw || (pw.isNotEmpty() && (tool == Tool.Unlock || pw == pw2))
     val canRun = files.isNotEmpty() && !busy && pwOk &&
         (tool != Tool.Merge || files.size >= 2) &&
-        (tool != Tool.Split || option == 0 || ranges.isNotBlank())
+        (tool != Tool.Split || option == 0 || ranges.isNotBlank()) &&
+        (tool != Tool.Compress || option != 8 || (customKb.toIntOrNull() ?: 0) >= 20) &&
+        (tool != Tool.ESign || st.sig != null) &&
+        (tool != Tool.Crop || st.l + st.t + st.r + st.b > 0.001f)
 
     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
         Row(
@@ -323,14 +351,10 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
                             if (pages > 0) Text("This PDF has $pages pages.", color = g.sub, fontSize = 12.sp)
                         }
                     }
-                    Tool.Compress -> OptionCard("Compression") {
-                        Segmented(listOf("Light", "Medium", "Strong"), option) { option = it }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Pages are saved as pictures to shrink the file, so text can no longer be selected or searched.",
-                            color = g.sub, fontSize = 12.sp
-                        )
-                    }
+                    Tool.Compress -> CompressOptions(option, { option = it }, customKb, { customKb = it })
+                    Tool.ESign -> SignOptions(files.firstOrNull(), st)
+                    Tool.Cut -> CutOptions(files.firstOrNull(), st)
+                    Tool.Crop -> CropOptions(files.firstOrNull(), st)
                     Tool.JpgToPdf -> OptionCard("Page size") {
                         Segmented(listOf("A4 page", "Fit picture"), option) { option = it }
                     }
@@ -403,7 +427,7 @@ internal fun ResultCard(r: ToolResult, vm: AppViewModel) {
                     val first = r.files[0]
                     val d = docFromFile(first)
                     if (d != null) vm.open(d)
-                    else android.widget.Toast.makeText(ctx, "Saved: ${first.name}", android.widget.Toast.LENGTH_SHORT).show()
+                    else Notice.show("Saved: ${first.name}")
                 }, Modifier.weight(1f))
             }
         }

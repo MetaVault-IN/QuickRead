@@ -208,7 +208,7 @@ private fun RenameDialog(doc: DocItem, vm: AppViewModel, onClose: () -> Unit) {
                 val full = if (ext.isNotEmpty()) name.trim() + "." + ext else name.trim()
                 val err = vm.rename(doc, full)
                 if (err == null) {
-                    android.widget.Toast.makeText(ctx, "Renamed", android.widget.Toast.LENGTH_SHORT).show()
+                    Notice.show("Renamed")
                     onClose()
                 } else error = err
             }) { Text("Rename") }
@@ -318,9 +318,9 @@ private fun EditInfoDialog(doc: DocItem, vm: AppViewModel, onClose: () -> Unit) 
                                 vm.addLog("Edited PDF information: " + doc.name)
                                 vm.refreshFile(doc)
                             }
-                            android.widget.Toast.makeText(ctx, "Saved", android.widget.Toast.LENGTH_SHORT).show()
+                            Notice.show("Saved")
                             onClose()
-                        } else android.widget.Toast.makeText(ctx, err, android.widget.Toast.LENGTH_LONG).show()
+                        } else Notice.show(err)
                     }
                 }) { Text(if (busy) "Saving…" else "Save") }
             } else TextButton(onClose) { Text("OK") }

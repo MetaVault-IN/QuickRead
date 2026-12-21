@@ -369,10 +369,10 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
 
     fun startSel(page: Int, fx: Float, fy: Float) {
         scope.launch {
-            if (index == null) android.widget.Toast.makeText(ctx, "Preparing text…", android.widget.Toast.LENGTH_SHORT).show()
+            if (index == null) Notice.show("Preparing text…")
             val ix = ensureIndex()
             if (ix == null || !ix.hasText) {
-                android.widget.Toast.makeText(ctx, "No selectable text in this PDF", android.widget.Toast.LENGTH_SHORT).show()
+                Notice.show("No selectable text in this PDF")
                 return@launch
             }
             val c = ix.charAt(page, fx, fy)
@@ -406,7 +406,7 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
                 if (t.isNotEmpty()) {
                     val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     cm.setPrimaryClip(android.content.ClipData.newPlainText("PDF text", t))
-                    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    Notice.show("Copied")
                     AppLog.add("Copied text from PDF")
                 }
                 sel = null
@@ -425,7 +425,7 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
                             val u = android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(t.take(300)))
                             ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, u).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                         } catch (e2: Exception) {
-                            android.widget.Toast.makeText(ctx, "No browser found", android.widget.Toast.LENGTH_SHORT).show()
+                            Notice.show("No browser found")
                         }
                     }
                 }

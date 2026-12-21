@@ -53,4 +53,48 @@ object FileScanner {
         }
         return out
     }
+
+    /** True when the shared storage root can really be listed (permission is active). */
+    fun canReadRoot(root: File): Boolean = try {
+        root.canRead() && (root.listFiles()?.isNotEmpty() == true)
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Asks the phone's own file index (MediaStore) for documents. It is already built by Android,
+     * so this is instant and uses almost no battery. Needs the same file access permission.
+     */
+    @Suppress("DEPRECATION")
+    fun fromMediaStore(ctx: android.content.Context): List<DocItem> {
+        val out = ArrayList<DocItem>()
+        try {
+            val exts = DocType.values().filter { it != DocType.IMAGE }.flatMap { it.exts }
+            val uri = android.provider.MediaStore.Files.getContentUri("external")
+            val proj = arrayOf(
+                android.provider.MediaStore.Files.FileColumns.DATA,
+                android.provider.MediaStore.Files.FileColumns.SIZE,
+                android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED
+            )
+            val sel = exts.joinToString(" OR ") { "_data LIKE ?" }
+            val args = exts.map { "%.$it" }.toTypedArray()
+            ctx.contentResolver.query(uri, proj, sel, args, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val path = c.getString(0) ?: continue
+                    if (path.contains("/Android/") || path.contains("/.")) continue
+                    val name = path.substringAfterLast('/')
+                    val type = DocType.fromName(name) ?: continue
+                    val f = File(path)
+                    if (!f.exists()) continue
+                    val size = c.getLong(1).takeIf { it > 0 } ?: f.length()
+                    if (size <= 0L) continue
+                    val mod = c.getLong(2) * 1000L
+                    out.add(DocItem(path, null, name, size, if (mod > 0) mod else f.lastModified(), type))
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.error("scan (MediaStore)", e)
+        }
+        return out
+    }
 }

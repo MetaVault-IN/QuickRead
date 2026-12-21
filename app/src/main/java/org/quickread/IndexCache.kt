@@ -10,6 +10,18 @@ import java.io.File
 object IndexCache {
     private fun file(ctx: Context) = File(ctx.filesDir, "index2.tsv")
 
+    private fun mark(ctx: Context) = File(ctx.filesDir, "index2.ok")
+
+    /** A list from a scan that could really read the phone; older or empty lists are scanned again. */
+    fun isTrusted(ctx: Context): Boolean = mark(ctx).exists()
+
+    fun markTrusted(ctx: Context) {
+        try {
+            mark(ctx).writeText("1")
+        } catch (_: Exception) {
+        }
+    }
+
     fun ageMs(ctx: Context): Long {
         val f = file(ctx)
         return if (f.exists()) System.currentTimeMillis() - f.lastModified() else Long.MAX_VALUE

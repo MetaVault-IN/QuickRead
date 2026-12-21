@@ -191,36 +191,224 @@ object PdfTools {
 
     // ------------------------------------------------------------ 3 Compress
 
-    /** level 0 = light, 1 = medium, 2 = strong */
-    fun compress(ctx: Context, src: File, level: Int, progress: Progress): ToolResult {
+    /**
+     * mode 0 Low, 1 Medium, 2 High  = keep text, shrink the pictures inside the PDF
+     * mode 3 Maximum                = pages become pictures (smallest possible)
+     * mode 4..7                     = target size 100 KB, 200 KB, 500 KB, 1 MB
+     * mode 8                        = target size given in customKb
+     */
+    fun compress(ctx: Context, src: File, mode: Int, customKb: Int, progress: Progress): ToolResult {
         init(ctx)
-        val dpi = floatArrayOf(130f, 100f, 72f)[level.coerceIn(0, 2)]
-        val quality = floatArrayOf(0.75f, 0.6f, 0.45f)[level.coerceIn(0, 2)]
+        val before = src.length()
         val out = uniqueFile(outDir(ctx), "${baseName(src)} - compressed", "pdf")
+        var note: String
         try {
-            openRenderer(src) { r ->
-                PDDocument().use { nd ->
-                    val n = r.pageCount
-                    for (i in 0 until n) {
-                        val page = r.openPage(i)
-                        val pw = page.width.toFloat()
-                        val ph = page.height.toFloat()
-                        var bw = (pw * dpi / 72f).toInt().coerceAtLeast(1)
-                        var bh = (ph * dpi / 72f).toInt().coerceAtLeast(1)
-                        val big = maxOf(bw, bh)
-                        if (big > 3000) {
-                            bw = bw * 3000 / big; bh = bh * 3000 / big
+            val targetKb = when (mode) {
+                4 -> 100
+                5 -> 200
+                6 -> 500
+                7 -> 1024
+                8 -> customKb
+                else -> 0
+            }
+            if (targetKb > 0) {
+                if (before <= targetKb * 1024L) {
+                    return ToolResult(emptyList(), "This PDF is already smaller than ${formatSize(targetKb * 1024L)}.")
+                }
+                shrinkToTarget(src, out, targetKb * 1024L, progress)
+                val after = out.length()
+                note = if (after <= targetKb * 1024L) "Reached the target size."
+                else "This is the smallest the PDF can get (target ${formatSize(targetKb * 1024L)})."
+            } else if (mode == 3) {
+                rasterize(src, out, 90f, 0.5f, 0f, 1f, progress)
+                note = "Pages are stored as pictures, so text can no longer be selected."
+            } else {
+                recompressImages(src, out, mode, progress)
+                note = "Text stays selectable."
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            if (e is ToolException) throw e
+            throw ToolException("Could not compress this PDF (${e.message ?: "error"}).")
+        }
+        val after = out.length()
+        if (after >= before) {
+            out.delete()
+            return ToolResult(emptyList(), "This PDF is already small – compressing would not make it smaller.")
+        }
+        val saved = 100 - (after * 100 / before).toInt()
+        return ToolResult(listOf(out), "${formatSize(before)} → ${formatSize(after)} (saved $saved%). $note")
+    }
+
+    /** Shrinks the pictures inside the PDF but keeps text and drawings as they are. */
+    private fun recompressImages(src: File, out: File, mode: Int, progress: Progress) {
+        val quality = floatArrayOf(0.80f, 0.60f, 0.40f)[mode.coerceIn(0, 2)]
+        val maxSide = intArrayOf(100000, 1600, 1000)[mode.coerceIn(0, 2)]
+        load(src).use { doc ->
+            val cache = HashMap<Any, com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject>()
+            val n = doc.numberOfPages
+            for (i in 0 until n) {
+                val res = doc.getPage(i).resources
+                if (res != null) {
+                    val names = res.xObjectNames.toList()
+                    for (name in names) {
+                        try {
+                            if (!res.isImageXObject(name)) continue
+                            val xo = res.getXObject(name) as? com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject ?: continue
+                            val key: Any = xo.getCOSObject()
+                            val done = cache[key]
+                            if (done != null) {
+                                res.put(name, done)
+                                continue
+                            }
+                            if (xo.isStencil || xo.softMask != null || xo.mask != null) continue
+                            if (xo.width.toLong() * xo.height > 24_000_000L) continue
+                            var bm = xo.image ?: continue
+                            val big = maxOf(bm.width, bm.height)
+                            if (big > maxSide) {
+                                val f = maxSide.toFloat() / big
+                                val sc = Bitmap.createScaledBitmap(
+                                    bm, (bm.width * f).toInt().coerceAtLeast(1), (bm.height * f).toInt().coerceAtLeast(1), true
+                                )
+                                bm.recycle()
+                                bm = sc
+                            }
+                            val ni = JPEGFactory.createFromImage(doc, bm, quality)
+                            bm.recycle()
+                            cache[key] = ni
+                            res.put(name, ni)
+                        } catch (e: Throwable) {
+                            // keep this picture as it is
                         }
-                        val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
-                        bm.eraseColor(Color.WHITE)
-                        page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-                        page.close()
-                        bm.setHasAlpha(false)
-                        val img = JPEGFactory.createFromImage(nd, bm, quality)
-                        bm.recycle()
-                        val pg = PDPage(PDRectangle(pw, ph))
-                        nd.addPage(pg)
-                        PDPageContentStream(nd, pg).use { cs -> cs.drawImage(img, 0f, 0f, pw, ph) }
+                    }
+                }
+                progress((i + 1f) / n * 0.9f)
+            }
+            doc.save(out)
+        }
+        progress(1f)
+    }
+
+    /** Draws every page as a picture at the given sharpness (dpi) and JPEG quality. */
+    private fun rasterize(src: File, out: File, dpi: Float, quality: Float, p0: Float, p1: Float, progress: Progress) {
+        openRenderer(src) { r ->
+            PDDocument().use { nd ->
+                val n = r.pageCount
+                for (i in 0 until n) {
+                    val page = r.openPage(i)
+                    val pw = page.width.toFloat()
+                    val ph = page.height.toFloat()
+                    var bw = (pw * dpi / 72f).toInt().coerceAtLeast(1)
+                    var bh = (ph * dpi / 72f).toInt().coerceAtLeast(1)
+                    val big = maxOf(bw, bh)
+                    if (big > 3000) {
+                        bw = bw * 3000 / big; bh = bh * 3000 / big
+                    }
+                    val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                    bm.eraseColor(Color.WHITE)
+                    page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                    page.close()
+                    bm.setHasAlpha(false)
+                    val img = JPEGFactory.createFromImage(nd, bm, quality)
+                    bm.recycle()
+                    val pg = PDPage(PDRectangle(pw, ph))
+                    nd.addPage(pg)
+                    PDPageContentStream(nd, pg).use { cs -> cs.drawImage(img, 0f, 0f, pw, ph) }
+                    progress(p0 + (p1 - p0) * (i + 1f) / n)
+                }
+                nd.save(out)
+            }
+        }
+    }
+
+    /** Tries a few sharpness / quality settings until the file is close to the wanted size. */
+    private fun shrinkToTarget(src: File, out: File, target: Long, progress: Progress) {
+        var dpi = 110f
+        var q = 0.6f
+        val rounds = 5
+        for (round in 0 until rounds) {
+            val p0 = round.toFloat() / rounds
+            val p1 = (round + 1f) / rounds
+            rasterize(src, out, dpi, q, p0, p1, progress)
+            val size = out.length()
+            if (size <= target && size >= target * 0.6) return
+            if (size <= target && round > 0) return
+            if (size > target && dpi <= 36f && q <= 0.26f) return
+            val ratio = target.toFloat() / size.toFloat()
+            dpi = (dpi * Math.sqrt(ratio.toDouble()).toFloat()).coerceIn(36f, 200f)
+            q = if (ratio < 0.5f) (q * 0.85f).coerceIn(0.25f, 0.85f)
+            else if (ratio > 1.6f) (q * 1.12f).coerceIn(0.25f, 0.85f)
+            else q
+        }
+    }
+
+    // ------------------------------------------------------------ page boxes (cut / crop / sign)
+
+    /** A rectangle given as margins of the page *as the person sees it* (0..1) -> PDF page box. */
+    private fun displayedToBox(page: PDPage, l: Float, t: Float, r: Float, b: Float): PDRectangle {
+        val box = page.cropBox
+        val w = box.width
+        val h = box.height
+        val rot = ((page.rotation % 360) + 360) % 360
+        val wd = if (rot == 90 || rot == 270) h else w
+        val hd = if (rot == 90 || rot == 270) w else h
+        val x0 = l * wd
+        val x1 = wd - r * wd
+        val y0 = t * hd
+        val y1 = hd - b * hd
+        fun map(xd: Float, yd: Float): Pair<Float, Float> = when (rot) {
+            90 -> Pair(yd, xd)
+            180 -> Pair(w - xd, yd)
+            270 -> Pair(w - yd, h - xd)
+            else -> Pair(xd, h - yd)
+        }
+        val a = map(x0, y0)
+        val c = map(x1, y1)
+        val minX = minOf(a.first, c.first)
+        val maxX = maxOf(a.first, c.first)
+        val minY = minOf(a.second, c.second)
+        val maxY = maxOf(a.second, c.second)
+        return PDRectangle(box.lowerLeftX + minX, box.lowerLeftY + minY, maxX - minX, maxY - minY)
+    }
+
+    /** Page picture for the preview of Crop and E-Signature. */
+    fun pageBitmap(src: File, index: Int, widthPx: Int): Bitmap = openRenderer(src) { r ->
+        val page = r.openPage(index.coerceIn(0, r.pageCount - 1))
+        val scale = widthPx.toFloat() / page.width
+        val bm = Bitmap.createBitmap(widthPx, (page.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        bm.eraseColor(Color.WHITE)
+        page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        page.close()
+        bm
+    }
+
+    fun rendererPageCount(src: File): Int = openRenderer(src) { it.pageCount }
+
+    // ------------------------------------------------------------ Cut page
+
+    /** Cuts every page into two pages: left | right (vertical) or top / bottom (horizontal). */
+    fun cut(ctx: Context, src: File, vertical: Boolean, pos: Float, progress: Progress): ToolResult {
+        init(ctx)
+        val out = uniqueFile(outDir(ctx), "${baseName(src)} - cut", "pdf")
+        try {
+            load(src).use { doc ->
+                PDDocument().use { nd ->
+                    val n = doc.numberOfPages
+                    for (i in 0 until n) {
+                        val p = doc.getPage(i)
+                        val first = nd.importPage(p)
+                        val second = nd.importPage(p)
+                        val b1: PDRectangle
+                        val b2: PDRectangle
+                        if (vertical) {
+                            b1 = displayedToBox(p, 0f, 0f, 1f - pos, 0f)
+                            b2 = displayedToBox(p, pos, 0f, 0f, 0f)
+                        } else {
+                            b1 = displayedToBox(p, 0f, 0f, 0f, 1f - pos)
+                            b2 = displayedToBox(p, 0f, pos, 0f, 0f)
+                        }
+                        first.cropBox = b1; first.mediaBox = b1
+                        second.cropBox = b2; second.mediaBox = b2
                         progress((i + 1f) / n)
                     }
                     nd.save(out)
@@ -229,19 +417,95 @@ object PdfTools {
         } catch (e: Throwable) {
             out.delete()
             if (e is ToolException) throw e
-            throw ToolException("Could not compress this PDF (${e.message ?: "error"}).")
+            throw ToolException("Could not cut this PDF (${e.message ?: "error"}).")
         }
-        val before = src.length()
-        val after = out.length()
-        if (after >= before) {
+        return ToolResult(listOf(out), "Every page is now two pages.")
+    }
+
+    // ------------------------------------------------------------ Crop page
+
+    /** Crops one page (pageIndex) or all pages (null). Margins are 0..1 of the page. */
+    fun crop(ctx: Context, src: File, l: Float, t: Float, r: Float, b: Float, pageIndex: Int?, progress: Progress): ToolResult {
+        init(ctx)
+        val out = uniqueFile(outDir(ctx), "${baseName(src)} - cropped", "pdf")
+        try {
+            load(src).use { doc ->
+                val n = doc.numberOfPages
+                val targets = if (pageIndex == null) (0 until n).toList() else listOf(pageIndex.coerceIn(0, n - 1))
+                for ((k, i) in targets.withIndex()) {
+                    val p = doc.getPage(i)
+                    val box = displayedToBox(p, l, t, r, b)
+                    p.cropBox = box
+                    p.mediaBox = box
+                    progress((k + 1f) / targets.size)
+                }
+                doc.save(out)
+            }
+        } catch (e: Throwable) {
             out.delete()
-            return ToolResult(emptyList(), "This PDF is already small – compressing would not make it smaller.")
+            if (e is ToolException) throw e
+            throw ToolException("Could not crop this PDF (${e.message ?: "error"}).")
         }
-        val saved = 100 - (after * 100 / before).toInt()
-        return ToolResult(
-            listOf(out),
-            "${formatSize(before)} → ${formatSize(after)} (saved $saved%). Pages are stored as images, so text can no longer be selected."
-        )
+        return ToolResult(listOf(out), if (pageIndex == null) "All pages cropped." else "Page ${pageIndex + 1} cropped.")
+    }
+
+    // ------------------------------------------------------------ E-Signature
+
+    /**
+     * Puts the signature picture on one page (pageIndex) or on every page (null).
+     * cx, cy = centre and wFrac = width, all as fractions of the page the way it is seen.
+     */
+    fun sign(ctx: Context, src: File, sig: Bitmap, pageIndex: Int?, cx: Float, cy: Float, wFrac: Float, progress: Progress): ToolResult {
+        init(ctx)
+        val out = uniqueFile(outDir(ctx), "${baseName(src)} - signed", "pdf")
+        try {
+            load(src).use { doc ->
+                val n = doc.numberOfPages
+                val targets = if (pageIndex == null) (0 until n).toList() else listOf(pageIndex.coerceIn(0, n - 1))
+                val images = HashMap<Int, com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject>()
+                for ((k, i) in targets.withIndex()) {
+                    val p = doc.getPage(i)
+                    val box = p.cropBox
+                    val rot = ((p.rotation % 360) + 360) % 360
+                    val w = box.width
+                    val h = box.height
+                    val wd = if (rot == 90 || rot == 270) h else w
+                    val hd = if (rot == 90 || rot == 270) w else h
+                    val sw = wFrac * wd
+                    val sh = sw * sig.height / sig.width
+                    val xd = cx * wd
+                    val yd = cy * hd
+                    val px: Float
+                    val py: Float
+                    when (rot) {
+                        90 -> { px = yd; py = xd }
+                        180 -> { px = w - xd; py = yd }
+                        270 -> { px = w - yd; py = h - xd }
+                        else -> { px = xd; py = h - yd }
+                    }
+                    val dw = if (rot == 90 || rot == 270) sh else sw
+                    val dh = if (rot == 90 || rot == 270) sw else sh
+                    val img = images.getOrPut(rot) {
+                        val bmp = if (rot == 0) sig else {
+                            val m = android.graphics.Matrix()
+                            m.postRotate(-rot.toFloat())
+                            Bitmap.createBitmap(sig, 0, 0, sig.width, sig.height, m, true)
+                        }
+                        com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, bmp)
+                    }
+                    PDPageContentStream(doc, p, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                        cs.drawImage(img, box.lowerLeftX + px - dw / 2f, box.lowerLeftY + py - dh / 2f, dw, dh)
+                    }
+                    progress((k + 1f) / targets.size)
+                }
+                doc.save(out)
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            if (e is ToolException) throw e
+            throw ToolException("Could not sign this PDF (${e.message ?: "error"}).")
+        }
+        return ToolResult(listOf(out), if (pageIndex == null) "Signed on every page." else "Signed on page ${pageIndex + 1}.")
     }
 
     // ------------------------------------------------------------ 4 PDF -> Word
