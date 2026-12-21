@@ -5,6 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -380,6 +384,68 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
         }
     }
 
+    var dragging by remember(s) { mutableStateOf(false) }
+
+    fun moveHandle(page: Int, which: Int, fx: Float, fy: Float) {
+        val ix = index ?: return
+        val cs = sel ?: return
+        dragging = true
+        val c = ix.charAt(page, fx, fy)
+        if (c < 0) return
+        sel = if (which == 0) intArrayOf(page, minOf(ix.wordStart(page, c), cs[2] - 1).coerceAtLeast(0), cs[2])
+        else intArrayOf(page, cs[1], maxOf(ix.wordEnd(page, c), cs[1] + 1))
+    }
+
+    fun act(which: Int) {
+        val sl = sel ?: return
+        val ix = index ?: return
+        val t = ix.pageString(sl[0], sl[1], sl[2])
+        when (which) {
+            0 -> {
+                if (t.isNotEmpty()) {
+                    val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("PDF text", t))
+                    android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    AppLog.add("Copied text from PDF")
+                }
+                sel = null
+            }
+            1 -> sel = intArrayOf(sl[0], 0, ix.pageLen(sl[0]))
+            2 -> {
+                if (t.isNotEmpty()) {
+                    AppLog.add("Web search from PDF text")
+                    try {
+                        val i = android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH)
+                            .putExtra(android.app.SearchManager.QUERY, t.take(300))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        ctx.startActivity(i)
+                    } catch (e: Exception) {
+                        try {
+                            val u = android.net.Uri.parse("https://www.google.com/search?q=" + android.net.Uri.encode(t.take(300)))
+                            ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, u).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        } catch (e2: Exception) {
+                            android.widget.Toast.makeText(ctx, "No browser found", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                sel = null
+            }
+            3 -> {
+                if (t.isNotEmpty()) {
+                    AppLog.add("Shared selected PDF text")
+                    val i = android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, t)
+                    try {
+                        ctx.startActivity(android.content.Intent.createChooser(i, "Share").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: Exception) {
+                    }
+                }
+                sel = null
+            }
+        }
+    }
+
     fun dragSel(page: Int, fx: Float, fy: Float) {
         val ix = index ?: return
         val an = anchor ?: return
@@ -424,27 +490,17 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
                 items(s.pageCount, key = { it }) { i ->
                     val hits = byPage[i]?.flatMap { iv -> iv.value.rects.map { r -> r to (iv.index == cur) } }
                     val selR = sel?.takeIf { it[0] == i }?.let { index?.selRects(i, it[1], it[2]) }
-                    PdfPage(s, i, widthPx, hits, selR, ::startSel, ::dragSel) { sel = null }
+                    PdfPage(
+                        s, i, widthPx, hits, selR,
+                        showBar = !dragging && sel?.get(0) == i,
+                        onSelStart = { p, x, y -> dragging = true; startSel(p, x, y) },
+                        onSelDrag = ::dragSel,
+                        onSelEnd = { dragging = false },
+                        onHandle = ::moveHandle,
+                        onAction = ::act,
+                        onClear = { sel = null }
+                    )
                 }
-            }
-        }
-        sel?.let { sl ->
-            Row(
-                Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                GlassTextButton("Copy", {
-                    val t = index?.pageString(sl[0], sl[1], sl[2]) ?: ""
-                    if (t.isNotEmpty()) {
-                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        cm.setPrimaryClip(android.content.ClipData.newPlainText("PDF text", t))
-                        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
-                        AppLog.add("Copied text from PDF")
-                    }
-                    sel = null
-                })
-                GlassTextButton("Select page", { index?.let { sel = intArrayOf(sl[0], 0, it.pageLen(sl[0])) } })
-                GlassTextButton("✕", { sel = null })
             }
         }
         Box(
@@ -467,13 +523,21 @@ private fun PdfPage(
     widthPx: Int,
     hits: List<Pair<HitRect, Boolean>>?,
     selRects: List<HitRect>?,
+    showBar: Boolean,
     onSelStart: (Int, Float, Float) -> Unit,
     onSelDrag: (Int, Float, Float) -> Unit,
+    onSelEnd: () -> Unit,
+    onHandle: (Int, Int, Float, Float) -> Unit,
+    onAction: (Int) -> Unit,
     onClear: () -> Unit
 ) {
     val start by rememberUpdatedState(onSelStart)
     val drag by rememberUpdatedState(onSelDrag)
+    val endSel by rememberUpdatedState(onSelEnd)
+    val handle by rememberUpdatedState(onHandle)
     val clear by rememberUpdatedState(onClear)
+    val rects by rememberUpdatedState(selRects)
+    var box by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     var bmp by remember(index) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(index, widthPx) {
         val b = s.render(index, widthPx)
@@ -486,6 +550,7 @@ private fun PdfPage(
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(6.dp))
             .background(Color.White)
+            .onSizeChanged { box = it }
             .pointerInput(index) { detectTapGestures(onTap = { clear() }) }
             .pointerInput(index) {
                 detectDragGesturesAfterLongPress(
@@ -494,8 +559,8 @@ private fun PdfPage(
                         c.consume()
                         drag(index, c.position.x / size.width, c.position.y / size.height)
                     },
-                    onDragEnd = {},
-                    onDragCancel = {}
+                    onDragEnd = { endSel() },
+                    onDragCancel = { endSel() }
                 )
             }
     ) {
@@ -512,10 +577,79 @@ private fun PdfPage(
             Canvas(Modifier.fillMaxSize()) {
                 for (r in selRects) {
                     drawRect(
-                        color = Color(0x553B82F6),
+                        color = Color(0x6633B5E5),
                         topLeft = Offset(r.x * size.width, r.y * size.height),
                         size = Size(r.w * size.width, r.h * size.height)
                     )
+                }
+            }
+        }
+        val sr = selRects
+        if (sr != null && sr.isNotEmpty() && box.width > 0) {
+            val dens = LocalDensity.current
+            val hs = with(dens) { 24.dp.roundToPx() }
+            val first = sr.first()
+            val last = sr.last()
+            val sx = first.x * box.width
+            val sy = (first.y + first.h) * box.height
+            val ex = (last.x + last.w) * box.width
+            val ey = (last.y + last.h) * box.height
+            @Composable
+            fun Handle(which: Int, px: Float, py: Float, leftSide: Boolean) {
+                var hx by remember { mutableFloatStateOf(0f) }
+                var hy by remember { mutableFloatStateOf(0f) }
+                Box(
+                    Modifier
+                        .offset { androidx.compose.ui.unit.IntOffset((if (leftSide) px - hs else px).toInt(), py.toInt()) }
+                        .size(24.dp)
+                        .background(
+                            G.accent,
+                            androidx.compose.foundation.shape.GenericShape { sz, _ ->
+                                val r = androidx.compose.ui.geometry.CornerRadius(sz.width / 2f)
+                                val z = androidx.compose.ui.geometry.CornerRadius.Zero
+                                addRoundRect(
+                                    androidx.compose.ui.geometry.RoundRect(
+                                        0f, 0f, sz.width, sz.height,
+                                        topLeftCornerRadius = if (leftSide) r else z,
+                                        topRightCornerRadius = if (leftSide) z else r,
+                                        bottomRightCornerRadius = r, bottomLeftCornerRadius = r
+                                    )
+                                )
+                            }
+                        )
+                        .pointerInput(which) {
+                            androidx.compose.foundation.gestures.detectDragGestures(
+                                onDragStart = {
+                                    val rr = rects
+                                    if (rr != null && rr.isNotEmpty()) {
+                                        val ref = if (which == 0) rr.first() else rr.last()
+                                        hx = (if (which == 0) ref.x else ref.x + ref.w) * box.width
+                                        hy = (ref.y + ref.h / 2f) * box.height
+                                    }
+                                },
+                                onDrag = { c, d ->
+                                    c.consume()
+                                    hx += d.x
+                                    hy += d.y
+                                    handle(index, which, hx / box.width, hy / box.height)
+                                },
+                                onDragEnd = { endSel() },
+                                onDragCancel = { endSel() }
+                            )
+                        }
+                )
+            }
+            Handle(0, sx, sy, true)
+            Handle(1, ex, ey, false)
+            if (showBar) {
+                val topPx = sr.minOf { it.y } * box.height
+                val botPx = sr.maxOf { it.y + it.h } * box.height
+                val cx = (sr.minOf { it.x } + sr.maxOf { it.x + it.w }) / 2f * box.width
+                androidx.compose.ui.window.Popup(
+                    popupPositionProvider = remember(cx, topPx, botPx) { SelBarPosition(cx.toInt(), topPx.toInt(), botPx.toInt()) },
+                    properties = androidx.compose.ui.window.PopupProperties(focusable = false)
+                ) {
+                    SelBar(onAction)
                 }
             }
         }
@@ -578,6 +712,47 @@ private fun PasswordPrompt(wrong: Boolean, busy: Boolean, onSubmit: (String) -> 
             } else {
                 PillButton("Unlock", { if (pw.isNotEmpty()) onSubmit(pw) })
             }
+        }
+    }
+}
+
+/** Places the Copy / Select all / Web search / Share bar above the selection (or below when there is no room). */
+private class SelBarPosition(val cx: Int, val top: Int, val bottom: Int) : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: androidx.compose.ui.unit.IntRect,
+        windowSize: androidx.compose.ui.unit.IntSize,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        popupContentSize: androidx.compose.ui.unit.IntSize
+    ): androidx.compose.ui.unit.IntOffset {
+        val x = (anchorBounds.left + cx - popupContentSize.width / 2)
+            .coerceIn(8, (windowSize.width - popupContentSize.width - 8).coerceAtLeast(8))
+        var y = anchorBounds.top + top - popupContentSize.height - 24
+        if (y < 260) y = anchorBounds.top + bottom + 90
+        y = y.coerceIn(260, (windowSize.height - popupContentSize.height - 200).coerceAtLeast(260))
+        return androidx.compose.ui.unit.IntOffset(x, y)
+    }
+}
+
+@Composable
+private fun SelBar(onAction: (Int) -> Unit) {
+    val g = G
+    val labels = listOf("Copy", "Select all", "Web search", "Share")
+    Row(
+        Modifier
+            .shadow(10.dp, RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(14.dp))
+            .background(g.paper)
+    ) {
+        labels.forEachIndexed { i, t ->
+            Text(
+                t,
+                color = g.text,
+                fontSize = 15.sp,
+                maxLines = 1,
+                modifier = Modifier
+                    .clickable { onAction(i) }
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            )
         }
     }
 }
