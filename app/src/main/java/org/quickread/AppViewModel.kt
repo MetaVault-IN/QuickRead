@@ -122,6 +122,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         prefs.saveFavorites(s)
     }
 
+    /** Adds a freshly created file (tool result) to the library list. */
+    fun addFile(f: File) {
+        val d = docFromFile(f) ?: return
+        if (d.type == DocType.IMAGE) return
+        val list = listOf(d) + docs.value.filter { it.key != d.key }
+        docs.value = list
+        viewModelScope.launch(Dispatchers.IO) { IndexCache.save(getApplication<Application>(), list) }
+    }
+
     fun setNote(doc: DocItem, text: String) {
         val t = text.trim()
         val m = notes.value.toMutableMap()

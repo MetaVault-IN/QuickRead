@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Home
@@ -77,6 +78,7 @@ import java.util.Date
 
 enum class HomeTab(val title: String, val icon: ImageVector) {
     Library("Home", Icons.Rounded.Home),
+    Tools("PDF Tools", Icons.Rounded.Build),
     Settings("Settings", Icons.Rounded.Settings)
 }
 
@@ -98,6 +100,11 @@ fun HomeScreen(
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
                 HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings)
+                HomeTab.Tools -> ToolsTab(vm) {
+                    ScreenHeader("PDF Tools", "Free · offline · private") {
+                        GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
+                    }
+                }
                 HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
             }
         }
@@ -487,12 +494,12 @@ private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modif
     val g = G
     Row(
         modifier
-            .width(150.dp)
+            .width(280.dp)
             .glass(CircleShape)
             .padding(6.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        listOf(HomeTab.Library).forEach { t ->
+        listOf(HomeTab.Library, HomeTab.Tools).forEach { t ->
             val sel = t == selected
             val bg by animateColorAsState(
                 targetValue = if (sel) g.accent.copy(alpha = 0.22f) else Color.Transparent,
