@@ -132,10 +132,6 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
                 })
                 Spacer(Modifier.width(6.dp))
             }
-            if (doc.type == DocType.PDF) {
-                GlassTextButton("Copy", { showCopy = true })
-                Spacer(Modifier.width(6.dp))
-            }
             if (canSearch) {
                 GlassIconButton(Icons.Rounded.Search, "Search", {
                     if (search.open) search.reset() else vm.addLog("Searched inside: " + doc.name)
@@ -147,7 +143,12 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
         if (canSearch && search.open) SearchBar(search)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (doc.type) {
-                DocType.PDF -> PdfViewer(doc, search)
+                DocType.PDF -> {
+                    PdfViewer(doc, search)
+                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)) {
+                        PillButton("Copy text", { showCopy = true })
+                    }
+                }
                 DocType.IMAGE -> ImageViewer(doc)
                 else -> {
                     val ctx = LocalContext.current

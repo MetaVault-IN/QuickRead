@@ -79,8 +79,6 @@ fun DocMenuButton(doc: DocItem, vm: AppViewModel) {
     val g = G
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    val pins by vm.favorites.collectAsStateWithLifecycle()
-    val pinned = doc.key in pins
     var dlg by remember { mutableStateOf(Dlg.None) }
 
     Box {
@@ -95,10 +93,6 @@ fun DocMenuButton(doc: DocItem, vm: AppViewModel) {
                 .padding(9.dp)
         )
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(g.paper)) {
-            DropdownMenuItem(
-                text = { Text(if (pinned) "Unpin" else "Pin to top", color = g.text) },
-                onClick = { menu = false; vm.toggleFavorite(doc) }
-            )
             DropdownMenuItem(text = { Text("Rename", color = g.text) }, onClick = { menu = false; dlg = Dlg.Rename })
             DropdownMenuItem(
                 text = { Text("Share", color = g.text) },

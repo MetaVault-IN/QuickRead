@@ -364,7 +364,7 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun ResultCard(r: ToolResult, vm: AppViewModel) {
+internal fun ResultCard(r: ToolResult, vm: AppViewModel) {
     val g = G
     val ctx = LocalContext.current
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(16.dp)) {
@@ -397,7 +397,7 @@ private fun ResultCard(r: ToolResult, vm: AppViewModel) {
 }
 
 @Composable
-private fun OptionCard(title: String, content: @Composable () -> Unit) {
+internal fun OptionCard(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(16.dp)) {
         Text(title, color = G.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(10.dp))
@@ -406,7 +406,7 @@ private fun OptionCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TextBox(value: String, onChange: (String) -> Unit, hint: String, kt: KeyboardType, secret: Boolean) {
+internal fun TextBox(value: String, onChange: (String) -> Unit, hint: String, kt: KeyboardType, secret: Boolean) {
     val g = G
     Box(
         Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp)

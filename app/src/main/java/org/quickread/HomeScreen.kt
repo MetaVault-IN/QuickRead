@@ -79,6 +79,7 @@ import java.util.Date
 enum class HomeTab(val title: String, val icon: ImageVector) {
     Library("Home", Icons.Rounded.Home),
     Tools("PDF Tools", Icons.Rounded.Build),
+    Aes("AES-256", Icons.Rounded.Lock),
     Settings("Settings", Icons.Rounded.Settings)
 }
 
@@ -102,6 +103,11 @@ fun HomeScreen(
                 HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings)
                 HomeTab.Tools -> ToolsTab(vm) {
                     ScreenHeader("PDF Tools", "Free · offline · private") {
+                        GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
+                    }
+                }
+                HomeTab.Aes -> AesTab(vm) {
+                    ScreenHeader("AES-256", "Encrypt & decrypt · offline") {
                         GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
                     }
                 }
@@ -172,7 +178,7 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
         docs.filter {
             (filter < 0 || it.type == types[filter]) &&
                 (query.isBlank() || it.name.contains(query, ignoreCase = true))
-        }.sortedByDescending { it.key in pins }
+        }
     }
     LaunchedEffect(query) {
         if (query.isNotBlank()) {
@@ -243,7 +249,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             gridItems(list, key = { it.key }) { d ->
-                DocRow(d, vm, d.key in pins, { vm.open(d) }, { vm.toggleFavorite(d) })
+                DocRow(d, vm, d.key in pins, { vm.open(d) }, {})
             }
         }
     } else {
@@ -253,7 +259,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(list, key = { it.key }) { d ->
-                DocRow(d, vm, d.key in pins, { vm.open(d) }, { vm.toggleFavorite(d) })
+                DocRow(d, vm, d.key in pins, { vm.open(d) }, {})
             }
         }
     }
@@ -293,16 +299,6 @@ private fun DocRow(doc: DocItem, vm: AppViewModel, pinned: Boolean, onOpen: () -
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            "\uD83D\uDCCC",
-            fontSize = 20.sp,
-            modifier = Modifier
-                .alpha(if (pinned) 1f else 0.28f)
-                .size(42.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onPin)
-                .padding(8.dp)
-        )
         DocMenuButton(doc, vm)
     }
 }
@@ -494,12 +490,12 @@ private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modif
     val g = G
     Row(
         modifier
-            .width(280.dp)
+            .width(340.dp)
             .glass(CircleShape)
             .padding(6.dp),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        listOf(HomeTab.Library, HomeTab.Tools).forEach { t ->
+        listOf(HomeTab.Library, HomeTab.Tools, HomeTab.Aes).forEach { t ->
             val sel = t == selected
             val bg by animateColorAsState(
                 targetValue = if (sel) g.accent.copy(alpha = 0.22f) else Color.Transparent,
