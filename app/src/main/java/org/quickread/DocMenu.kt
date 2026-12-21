@@ -1,5 +1,6 @@
 package org.quickread
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -93,7 +94,7 @@ fun DocMenuButton(doc: DocItem, vm: AppViewModel) {
                 .clickable { menu = true }
                 .padding(9.dp)
         )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = g.paper) {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(g.paper)) {
             DropdownMenuItem(
                 text = { Text(if (pinned) "Unpin" else "Pin to top", color = g.text) },
                 onClick = { menu = false; vm.toggleFavorite(doc) }
@@ -192,12 +193,14 @@ private fun InfoDialog(doc: DocItem, vm: AppViewModel, onClose: () -> Unit) {
     lines.add(line("Modified", fullDate(doc.modified)))
     lines.add(line("Location", doc.path?.substringBeforeLast('/') ?: "Opened from another app"))
     notes[doc.key]?.let { lines.add(line("Note", it)) }
-    meta?.let {
-        if (it.locked) lines.add("Details:  password-protected")
-        else if (it.pages > 0) {
-            lines.add(line("Pages", it.pages.toString()))
-            if (it.title.isNotBlank()) lines.add(line("Title", it.title))
-            if (it.author.isNotBlank()) lines.add(line("Author", it.author))
+    val mm = meta
+    if (mm != null) {
+        if (mm.locked) {
+            lines.add("Details:  password-protected")
+        } else if (mm.pages > 0) {
+            lines.add(line("Pages", mm.pages.toString()))
+            if (mm.title.isNotBlank()) lines.add(line("Title", mm.title))
+            if (mm.author.isNotBlank()) lines.add(line("Author", mm.author))
         }
     }
     AlertDialog(
