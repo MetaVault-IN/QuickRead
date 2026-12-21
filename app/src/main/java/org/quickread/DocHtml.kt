@@ -22,7 +22,7 @@ img{max-width:100%;height:auto;vertical-align:middle}
     fun render(model: DocModel, title: String): String {
         val sb = StringBuilder(64 * 1024)
         sb.append("<!doctype html><html><head><meta charset=\"utf-8\">")
-        sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+        sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=0.25, maximum-scale=10, user-scalable=yes\">")
         sb.append("<title>").append(escHtml(title)).append("</title><style>").append(CSS).append("</style></head><body>")
         sb.append("<div class=\"page\">")
         val counters = HashMap<Int, IntArray>()

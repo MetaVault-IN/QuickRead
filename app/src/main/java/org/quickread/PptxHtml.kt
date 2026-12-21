@@ -39,7 +39,7 @@ object PptxHtml {
             val h = Math.round(cy / EMU).toInt()
             val sb = StringBuilder(256 * 1024)
             sb.append("<!doctype html><html><head><meta charset=\"utf-8\">")
-            sb.append("<meta name=\"viewport\" content=\"width=").append(w + 24).append("\">")
+            sb.append("<meta name=\"viewport\" content=\"width=").append(w + 24).append(", minimum-scale=0.1, maximum-scale=10, user-scalable=yes\">")
             sb.append("<title>").append(escHtml(title)).append("</title><style>")
             sb.append("html{-webkit-text-size-adjust:100%}body{margin:0;background:#e8e8ed;font-family:'Noto Sans',Roboto,Arial,sans-serif}")
             sb.append(".sn{margin:14px 12px 4px;font:600 15px sans-serif;color:#6b6b72}")
@@ -304,7 +304,7 @@ object PptxHtml {
                 return null
             }
             val bg = bgOf(root) ?: bgOf(layout) ?: bgOf(master) ?: scheme("bg1") ?: "FFFFFF"
-            sb.append("<div class=\"slide\" style=\"background:#").append(bg).append("\">")
+            sb.append("<div class=\"slide\" style=\"background:#").append(bg).append(", minimum-scale=0.1, maximum-scale=10, user-scalable=yes\">")
             val tree = root.first("p:cSld")?.first("p:spTree")
             if (tree != null) shapes(tree, Tf(0.0, 0.0, 1.0, 1.0), ctx, sb)
             sb.append("</div>")
@@ -592,7 +592,7 @@ object PptxHtml {
                     else -> 0.0
                 }
                 if (before > 0) css.append("margin-top:").append(fmt(before)).append("px;")
-                sb.append("<div class=\"p\" style=\"").append(css).append("\">")
+                sb.append("<div class=\"p\" style=\"").append(css).append(", minimum-scale=0.1, maximum-scale=10, user-scalable=yes\">")
                 if (marker.isNotEmpty()) sb.append("<span style=\"display:inline-block;min-width:").append(fmt(-(indent ?: 0.0))).append("px;text-indent:0\">").append(escHtml(marker)).append("</span>")
                 var any = false
                 for (c in p.elems()) {
@@ -622,7 +622,7 @@ object PptxHtml {
                             val base = rp?.attr("baseline")?.toIntOrNull() ?: 0
                             val open = if (base > 0) "<sup" else if (base < 0) "<sub" else "<span"
                             val close = if (base > 0) "</sup>" else if (base < 0) "</sub>" else "</span>"
-                            sb.append(open).append(" style=\"").append(st).append("\">").append(escHtml(t)).append(close)
+                            sb.append(open).append(" style=\"").append(st).append(", minimum-scale=0.1, maximum-scale=10, user-scalable=yes\">").append(escHtml(t)).append(close)
                         }
                         "a:br" -> sb.append("<br>")
                     }
@@ -705,7 +705,7 @@ object PptxHtml {
                     tc.attr("rowSpan")?.toIntOrNull()?.takeIf { it > 1 }?.let { sb.append(" rowspan=\"").append(it).append('"') }
                     sb.append(" style=\"border:1px solid #fff;padding:4px 8px;")
                     if (fill != null) sb.append("background:#").append(fill).append(';')
-                    sb.append("\">")
+                    sb.append(", minimum-scale=0.1, maximum-scale=10, user-scalable=yes\">")
                     val body = tc.first("a:txBody")
                     if (body != null) paragraphs(body, null, null, ctx, sb, 1.0, textColor)
                     sb.append("</td>")

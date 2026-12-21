@@ -63,7 +63,7 @@ td.rn{background:#f1f1f5;color:#6b6b72;text-align:center}
     private fun head(title: String): StringBuilder {
         val sb = StringBuilder(32 * 1024)
         sb.append("<!doctype html><html><head><meta charset=\"utf-8\">")
-        sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">")
+        sb.append("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, minimum-scale=0.25, maximum-scale=10, user-scalable=yes\">")
         sb.append("<title>").append(escHtml(title)).append("</title><style>").append(CSS).append("</style></head><body>")
         return sb
     }

@@ -110,8 +110,16 @@ class PdfSession(
             if (closed) return@withLock null
             val page = renderer.openPage(index)
             try {
-                val h = (widthPx.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
-                val bm = Bitmap.createBitmap(widthPx, h, Bitmap.Config.ARGB_8888)
+                var w = widthPx
+                var h = (w.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
+                // keep one page bitmap under ~16 million pixels (about 64 MB) so big zoom never runs out of memory
+                val maxPixels = 16_000_000f
+                if (w.toFloat() * h > maxPixels) {
+                    val k = Math.sqrt((maxPixels / (w.toFloat() * h)).toDouble()).toFloat()
+                    w = (w * k).toInt().coerceAtLeast(1)
+                    h = (h * k).toInt().coerceAtLeast(1)
+                }
+                val bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
                 bm.eraseColor(android.graphics.Color.WHITE)
                 page.render(bm, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 bm
@@ -255,8 +263,9 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
     val hScroll = rememberScrollState()
 
     val widthPx = remember(renderZoom, cfg.screenWidthDp) {
-        val px = with(density) { (screenW * renderZoom).toPx() }
-        (((px / 64f).toInt() + 1) * 64).coerceAtMost(2000)
+        // 1.5x oversampling keeps text crisp even at normal zoom
+        val px = with(density) { (screenW * renderZoom).toPx() } * 1.5f
+        (((px / 64f).toInt() + 1) * 64).coerceAtMost(4096)
     }
     val current by remember { derivedStateOf { listState.firstVisibleItemIndex + 1 } }
 
@@ -343,7 +352,7 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
                         if (ev.changes.size >= 2) {
                             val z = ev.calculateZoom()
                             if (z != 1f) {
-                                zoom = (zoom * z).coerceIn(1f, 4f)
+                                zoom = (zoom * z).coerceIn(1f, 6f)
                                 ev.changes.forEach { it.consume() }
                             }
                         }
