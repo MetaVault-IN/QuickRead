@@ -3,6 +3,19 @@ package org.quickread
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
@@ -113,19 +126,32 @@ fun HomeScreen(
 
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            when (tab) {
-                HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings, selected) { selected = it }
-                HomeTab.Tools -> ToolsTab(vm) {
-                    ScreenHeader("PDF Tools", "Free · offline · private") {
-                        GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                    (slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { dir * it / 4 } + fadeIn(tween(260))) togetherWith
+                        (slideOutHorizontally(tween(260, easing = FastOutSlowInEasing)) { -dir * it / 4 } + fadeOut(tween(160)))
+                },
+                label = "tabs",
+                modifier = Modifier.fillMaxSize()
+            ) { t ->
+                Column(Modifier.fillMaxSize()) {
+                    when (t) {
+                        HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings, selected) { selected = it }
+                        HomeTab.Tools -> ToolsTab(vm) {
+                            ScreenHeader("PDF Tools", "Free · offline · private") {
+                                GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
+                            }
+                        }
+                        HomeTab.Aes -> AesTab(vm) {
+                            ScreenHeader("AES-256", "Encrypt & decrypt · offline") {
+                                GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
+                            }
+                        }
+                        HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
                     }
                 }
-                HomeTab.Aes -> AesTab(vm) {
-                    ScreenHeader("AES-256", "Encrypt & decrypt · offline") {
-                        GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
-                    }
-                }
-                HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
             }
         }
         AnimatedVisibility(
@@ -581,38 +607,63 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun FloatingTabBar(selected: HomeTab, onSelect: (HomeTab) -> Unit, modifier: Modifier = Modifier) {
     val g = G
-    Row(
+    val tabs = listOf(HomeTab.Library, HomeTab.Tools, HomeTab.Aes)
+    val idx = tabs.indexOf(selected)
+    BoxWithConstraints(
         modifier
             .width(340.dp)
             .glass(CircleShape)
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+            .padding(6.dp)
     ) {
-        listOf(HomeTab.Library, HomeTab.Tools, HomeTab.Aes).forEach { t ->
-            val sel = t == selected
-            val bg by animateColorAsState(
-                targetValue = if (sel) g.accent.copy(alpha = 0.22f) else Color.Transparent,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "tabBg"
-            )
-            val tint by animateColorAsState(
-                targetValue = if (sel) g.accent else g.sub,
-                label = "tabTint"
-            )
-            Column(
+        val tabW = maxWidth / tabs.size
+        // one highlight pill that glides (with a little spring) from tab to tab
+        val x by animateDpAsState(
+            targetValue = tabW * (if (idx >= 0) idx else 0),
+            animationSpec = spring(dampingRatio = 0.70f, stiffness = 380f),
+            label = "pillX"
+        )
+        val show by animateFloatAsState(if (idx >= 0) 1f else 0f, label = "pillA")
+        Box(Modifier.matchParentSize()) {
+            Box(
                 Modifier
-                    .weight(1f)
+                    .offset(x = x)
+                    .width(tabW)
+                    .fillMaxHeight()
+                    .alpha(show)
                     .clip(CircleShape)
-                    .background(bg)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onSelect(t) }
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Icon(t.icon, t.title, tint = tint, modifier = Modifier.size(24.dp))
-                Text(t.title, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    .background(g.accent.copy(alpha = 0.22f))
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            tabs.forEach { t ->
+                val sel = t == selected
+                val tint by animateColorAsState(
+                    targetValue = if (sel) g.accent else g.sub,
+                    animationSpec = tween(220),
+                    label = "tabTint"
+                )
+                val sc by animateFloatAsState(
+                    targetValue = if (sel) 1.14f else 1f,
+                    animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+                    label = "tabScale"
+                )
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { onSelect(t) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        t.icon, t.title, tint = tint,
+                        modifier = Modifier.size(24.dp).graphicsLayer { scaleX = sc; scaleY = sc }
+                    )
+                    Text(t.title, color = tint, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

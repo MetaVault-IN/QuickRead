@@ -17,6 +17,7 @@ object FileScanner {
         val stack = ArrayDeque<File>()
         stack.add(root)
         var sinceEmit = 0
+        var lastEmit = 0L
         while (stack.isNotEmpty() && isActive() && out.size < MAX_DOCS) {
             val dir = stack.removeLast()
             val kids = dir.listFiles() ?: continue
@@ -34,9 +35,13 @@ object FileScanner {
                     if (len <= 0L) continue
                     out.add(DocItem(f.absolutePath, null, n, len, f.lastModified(), t))
                     sinceEmit++
-                    if (sinceEmit >= 250) {
-                        sinceEmit = 0
-                        onBatch(out.toList())
+                    if (sinceEmit >= 400) {
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmit >= 1500) {
+                            lastEmit = now
+                            sinceEmit = 0
+                            onBatch(out.toList())
+                        }
                     }
                 }
             }

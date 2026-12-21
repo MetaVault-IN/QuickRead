@@ -321,7 +321,7 @@ object Fonts {
 
     /** Bold condensed headings. */
     val Display: FontFamily = FontFamily(
-        android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+        androidx.compose.ui.text.font.Font(R.font.bricolage_bold, FontWeight.Bold)
     )
 
     /** Elegant serif for reading documents. */

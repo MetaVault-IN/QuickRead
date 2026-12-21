@@ -85,9 +85,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         job?.cancel()
         scanning.value = true
         job = viewModelScope.launch(Dispatchers.IO) {
+            // run the long file walk at low priority so the phone stays cool and the screen smooth
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND) }
             @Suppress("DEPRECATION")
             val root = Environment.getExternalStorageDirectory()
-            val result = FileScanner.scan(root, { docs.value = it }, { isActive })
+            val result = try {
+                FileScanner.scan(root, { docs.value = it }, { isActive })
+            } finally {
+                runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT) }
+            }
             if (isActive) {
                 val sorted = result.sortedByDescending { it.modified }
                 docs.value = sorted

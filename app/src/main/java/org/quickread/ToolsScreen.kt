@@ -77,12 +77,12 @@ enum class Tool(
     Merge("Merge PDF", "Combine several PDFs into one", "A+B", Color(0xFF30D158), true, arrayOf("application/pdf")),
     Split("Split PDF", "Cut pages or ranges into new PDFs", "A|B", Color(0xFFFF2D6F), false, arrayOf("application/pdf")),
     Compress("Compress PDF", "Make the file size smaller", "ZIP", Color(0xFF0A84FF), false, arrayOf("application/pdf")),
-    PdfToWord("PDF to Word", "Turn PDF text into a .docx file", "DOC", Color(0xFFFFB800), false, arrayOf("application/pdf")),
+    PdfToWord("PDF to Word", "Turn PDF text into a .docx file", "DOC", Color(0xFFFFC400), false, arrayOf("application/pdf")),
     WordToPdf("Word to PDF", "Word, ODT or RTF into a PDF", "PDF", Color(0xFFA855F7), false, arrayOf("*/*")),
-    JpgToPdf("JPG to PDF", "Pictures into one PDF", "JPG", Color(0xFF30D158), true, arrayOf("image/jpeg", "image/png", "image/webp")),
-    PdfToJpg("PDF to JPG", "Save every page as a picture", "IMG", Color(0xFFFF2D6F), false, arrayOf("application/pdf")),
-    Protect("Protect PDF", "Lock a PDF with a password", "", Color(0xFF0A84FF), false, arrayOf("application/pdf"), Icons.Rounded.Lock),
-    Unlock("Unlock PDF", "Remove a PDF password", "", Color(0xFFFFB800), false, arrayOf("application/pdf"), LockOpenIcon)
+    JpgToPdf("JPG to PDF", "Pictures into one PDF", "JPG", Color(0xFF00B894), true, arrayOf("image/jpeg", "image/png", "image/webp")),
+    PdfToJpg("PDF to JPG", "Save every page as a picture", "IMG", Color(0xFFFF453A), false, arrayOf("application/pdf")),
+    Protect("Protect PDF", "Lock a PDF with a password", "", Color(0xFF5E5CE6), false, arrayOf("application/pdf"), Icons.Rounded.Lock),
+    Unlock("Unlock PDF", "Remove a PDF password", "", Color(0xFFFF9F0A), false, arrayOf("application/pdf"), LockOpenIcon)
 }
 
 @Composable
