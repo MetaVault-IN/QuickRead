@@ -5,7 +5,10 @@ import java.nio.file.Files
 
 /** Walks shared storage and collects every supported document. Runs fully offline. */
 object FileScanner {
-    private val skipAtRoot = setOf("android", "lost.dir")
+    private val skipAtRoot = setOf(
+        "android", "lost.dir", "dcim", "movies", "music", "alarms", "notifications", "ringtones", "podcasts", "audiobooks"
+    )
+    private val skipAnywhere = setOf("cache", "thumbnails", "node_modules", "tmp")
     private const val MAX_DOCS = 50_000
 
     fun scan(
@@ -25,7 +28,9 @@ object FileScanner {
                 val n = f.name
                 if (n.startsWith(".")) continue
                 if (f.isDirectory) {
-                    if (dir == root && n.lowercase() in skipAtRoot) continue
+                    val ln = n.lowercase()
+                    if (dir == root && ln in skipAtRoot) continue
+                    if (ln in skipAnywhere) continue
                     if (Files.isSymbolicLink(f.toPath())) continue
                     stack.add(f)
                 } else {

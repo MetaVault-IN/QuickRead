@@ -18,6 +18,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -134,6 +137,7 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .fillMaxSize()
+            // kept as one ready picture on the GPU, so scrolling never repaints the glow
             .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .background(Brush.verticalGradient(listOf(g.bgTop, g.bgBottom)))
     ) {
@@ -282,38 +286,53 @@ fun FileBadge(type: DocType, size: Dp) {
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
     val g = G
-    Row(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier
             .fillMaxWidth()
             .glass(RoundedCornerShape(16.dp))
             .padding(3.dp)
     ) {
-        options.forEachIndexed { i, label ->
-            val sel = i == selected
-            val bg by animateColorAsState(
-                targetValue = if (sel) g.accent else Color.Transparent,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "seg"
-            )
+        val w = maxWidth / options.size
+        // the blue pill glides to the chosen option with a small spring, like the bottom tabs
+        val x by androidx.compose.animation.core.animateDpAsState(
+            targetValue = w * selected,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+            label = "segX"
+        )
+        Box(Modifier.matchParentSize()) {
             Box(
                 Modifier
-                    .weight(1f)
+                    .androidx_offset(x)
+                    .width(w)
+                    .androidx_fillH()
                     .clip(RoundedCornerShape(13.dp))
-                    .background(bg)
-                    .clickable { onSelect(i) }
-                    .padding(vertical = 9.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    label,
-                    color = if (sel) Color.White else g.text,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    .background(g.accent)
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, label ->
+                val tc by animateColorAsState(
+                    targetValue = if (i == selected) Color.White else g.text,
+                    animationSpec = tween(200),
+                    label = "segText"
                 )
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(13.dp))
+                        .clickable { onSelect(i) }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(label, color = tc, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }
 }
+
+private fun Modifier.androidx_offset(x: Dp): Modifier = this.offset(x = x)
+private fun Modifier.androidx_fillH(): Modifier = this.fillMaxHeight()
 
 /** Stylish fonts that are already built into Android, so they add zero storage. */
 object Fonts {

@@ -77,6 +77,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (docs.value.isEmpty() || stale) rescan()
     }
 
+    private var interrupted = false
+
+    /** Stops the long file walk when the app is not on screen (saves battery, keeps the phone cool). */
+    fun pauseScan() {
+        if (scanning.value) {
+            job?.cancel()
+            scanning.value = false
+            interrupted = true
+        }
+    }
+
+    fun resumeScan() {
+        if (interrupted) {
+            interrupted = false
+            rescan()
+        } else {
+            maybeScan()
+        }
+    }
+
     fun rescan() {
         if (!hasAccess.value) return
         autoChecked = true
@@ -109,6 +129,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (message.startsWith("ERROR") || message.startsWith("App ")) {
             prefs.saveLogs(l)
         } else {
+            // save once after a short pause instead of on every tap (less CPU and storage writing)
             saveJob = viewModelScope.launch(Dispatchers.IO) {
                 kotlinx.coroutines.delay(2000)
                 prefs.saveLogs(l)

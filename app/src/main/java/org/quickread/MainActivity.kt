@@ -134,11 +134,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.addLog("App opened")
+        vm.resumeScan()
     }
 
     override fun onStop() {
         super.onStop()
         vm.addLog("App closed")
+        vm.pauseScan()
     }
 
     override fun onResume() {

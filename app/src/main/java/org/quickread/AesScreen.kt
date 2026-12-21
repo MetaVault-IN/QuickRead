@@ -6,6 +6,15 @@ import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -132,29 +143,36 @@ fun AesTab(vm: AppViewModel, header: @Composable () -> Unit) {
             }
 
             if (file != null && !decrypt) {
-                OptionCard("2. How to lock it") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PillButton("My password", { useKey = false }, Modifier.weight(1f), filled = !useKey)
-                        PillButton("64-character key", { useKey = true }, Modifier.weight(1f), filled = useKey)
-                    }
-                    Spacer(Modifier.height(12.dp))
+                OptionCard("2. Lock it with") {
+                    ModePicker(useKey) { useKey = it }
+                    Spacer(Modifier.height(14.dp))
                     if (useKey) {
-                        KeyBlock(genKey)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            "Copy this key (4 rows) and keep it in a private safe place. Without it nobody can open the file again, not even us.",
-                            color = g.sub, fontSize = 12.sp
-                        )
-                        Spacer(Modifier.height(10.dp))
+                        KeyVault(genKey)
+                        Spacer(Modifier.height(12.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             PillButton("Copy key", { copyText(ctx, "QuickRead key", AesVault.rows(genKey).joinToString("\n")); vm.addLog("AES-256 key copied") }, Modifier.weight(1f))
                             PillButton("New key", { genKey = AesVault.randomKey() }, Modifier.weight(1f), filled = false)
                         }
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x26FFB800)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("!", color = Color(0xFFB27C00), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                "Save this key somewhere private before you encrypt. Lost key = lost file. Nobody can recover it, not even us.",
+                                color = g.text, fontSize = 12.sp
+                            )
+                        }
                     } else {
-                        TextBox(pw, { pw = it }, "Password", KeyboardType.Password, true)
+                        PwField(pw, { pw = it }, "Password")
                         Spacer(Modifier.height(8.dp))
-                        TextBox(pw2, { pw2 = it }, "Repeat password", KeyboardType.Password, true)
+                        PwField(pw2, { pw2 = it }, "Repeat password")
+                        Spacer(Modifier.height(12.dp))
+                        StrengthBar(pw)
                         if (pw2.isNotEmpty() && pw != pw2) {
+                            Spacer(Modifier.height(6.dp))
                             Text("Passwords are not the same.", color = Color(0xFFFF453A), fontSize = 12.sp)
                         }
                     }
@@ -207,4 +225,145 @@ private fun KeyBlock(key: String) {
             )
         }
     }
+}
+
+private val KeyIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "Key", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f
+    ).addPath(
+        pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+            "M12.65,10C11.83,7.67 9.61,6 7,6c-3.31,0 -6,2.69 -6,6s2.69,6 6,6c2.61,0 4.83,-1.67 5.65,-4H17v4h4v-4h2v-4H12.65zM7,14c-1.1,0 -2,-0.9 -2,-2s0.9,-2 2,-2 2,0.9 2,2 -0.9,2 -2,2z"
+        ),
+        fill = androidx.compose.ui.graphics.SolidColor(Color.Black)
+    ).build()
+}
+
+/** Two big choice cards with one gradient pill that glides between them. */
+@Composable
+private fun ModePicker(useKey: Boolean, onChange: (Boolean) -> Unit) {
+    val g = G
+    androidx.compose.foundation.layout.BoxWithConstraints(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(24.dp)).padding(4.dp)
+    ) {
+        val w = maxWidth / 2
+        val x by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (useKey) w else 0.dp,
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.72f, stiffness = 380f),
+            label = "modeX"
+        )
+        Box(Modifier.matchParentSize()) {
+            Box(
+                Modifier
+                    .offset(x = x)
+                    .width(w)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(g.accent, g.accent2)))
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            for (k in 0..1) {
+                val sel = (k == 1) == useKey
+                val main by androidx.compose.animation.animateColorAsState(if (sel) Color.White else g.text, label = "m1")
+                val sub by androidx.compose.animation.animateColorAsState(if (sel) Color(0xCCFFFFFF) else g.sub, label = "m2")
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { onChange(k == 1) }
+                        .padding(vertical = 14.dp, horizontal = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    androidx.compose.material3.Icon(
+                        if (k == 0) Icons.Rounded.Lock else KeyIcon,
+                        null, tint = main, modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(if (k == 0) "Password" else "Secret key", color = main, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(if (k == 0) "You choose it" else "64 random characters", color = sub, fontSize = 11.sp, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** The generated key shown like a vault card: dark, monospace, 4 rows. */
+@Composable
+private fun KeyVault(key: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF16163A), Color(0xFF2B1B52))))
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Icon(KeyIcon, null, tint = Color(0xFFFFC400), modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("YOUR SECRET KEY", color = Color(0xFFFFC400), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AesVault.rows(key).forEach {
+                Text(
+                    it, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PwField(value: String, onChange: (String) -> Unit, hint: String) {
+    val g = G
+    var show by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(hint, color = g.sub, fontSize = 15.sp)
+            androidx.compose.foundation.text.BasicTextField(
+                value = value,
+                onValueChange = onChange,
+                singleLine = true,
+                visualTransformation = if (show) androidx.compose.ui.text.input.VisualTransformation.None
+                else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password),
+                textStyle = androidx.compose.ui.text.TextStyle(color = g.text, fontSize = 16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(g.accent),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        Text(
+            if (show) "Hide" else "Show",
+            color = g.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).clickable { show = !show }.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun StrengthBar(p: String) {
+    val g = G
+    var score = 0
+    if (p.length >= 8) score++
+    if (p.length >= 12) score++
+    if (p.any { it.isUpperCase() } && p.any { it.isLowerCase() }) score++
+    if (p.any { it.isDigit() } && p.any { !it.isLetterOrDigit() }) score++
+    if (p.isEmpty()) score = 0
+    val colors = listOf(Color(0xFFFF453A), Color(0xFFFF9F0A), Color(0xFF0A84FF), Color(0xFF30D158))
+    val names = listOf("Too short", "Weak", "Okay", "Good", "Strong")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+        for (i in 0 until 4) {
+            val c by androidx.compose.animation.animateColorAsState(
+                if (i < score) colors[(score - 1).coerceAtLeast(0)] else g.sub.copy(alpha = 0.22f),
+                label = "str"
+            )
+            Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(c))
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Text("Password strength: " + names[score], color = g.sub, fontSize = 12.sp)
 }
