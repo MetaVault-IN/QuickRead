@@ -1,6 +1,7 @@
 package org.quickread
 
 import android.annotation.SuppressLint
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -61,6 +62,7 @@ fun buildViewFile(ctx: android.content.Context, doc: DocItem, htmlSource: Boolea
     }
     val out = File(dir, "view.html")
     out.writeText(html, Charsets.UTF_8)
+    AppLog.add("Converted " + doc.name + " (" + html.length + " characters)")
     return out
 }
 
@@ -68,6 +70,7 @@ fun buildViewFile(ctx: android.content.Context, doc: DocItem, htmlSource: Boolea
 @Composable
 fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
     val holder = remember { arrayOfNulls<WebView>(1) }
+    var failure by remember(file) { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) {
         onDispose {
             search.onQuery = {}
@@ -97,6 +100,17 @@ fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
                     settings.textZoom = zoom
                     setBackgroundColor(android.graphics.Color.WHITE)
                     webViewClient = object : WebViewClient() {
+                        override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                            if (r.isForMainFrame) {
+                                failure = "Page could not be shown (" + e.description + ")"
+                                AppLog.add("Viewer error: " + e.description)
+                            }
+                        }
+
+                        override fun onPageFinished(v: WebView, url: String?) {
+                            AppLog.add("Viewer ready, content height " + v.contentHeight)
+                        }
+
                         override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
                             // only in-page anchors; never leave the document
                             val cur = (v.url ?: "").substringBefore('#')
@@ -118,7 +132,18 @@ fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
                     }
                     search.onNav = { fwd -> findNext(fwd) }
                     holder[0] = this
-                    loadUrl("file://" + file.absolutePath)
+                    val base = "file://" + (file.parentFile?.absolutePath ?: "") + "/"
+                    val small = file.length() in 1..(8L * 1024 * 1024)
+                    if (small) {
+                        val html = try {
+                            if (file.absolutePath.contains("/cache/view/")) file.readText(Charsets.UTF_8)
+                            else TextHtml.readText(file)
+                        } catch (e: Exception) {
+                            ""
+                        }
+                        if (html.isNotEmpty()) loadDataWithBaseURL(base, html, "text/html", "UTF-8", base + file.name)
+                        else loadUrl("file://" + file.absolutePath)
+                    } else loadUrl("file://" + file.absolutePath)
                 }
             },
             update = { it.settings.textZoom = zoom },
@@ -128,5 +153,12 @@ fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
                 holder[0] = null
             }
         )
+        failure?.let {
+            androidx.compose.material3.Text(
+                it,
+                color = Color(0xFF444444),
+                modifier = Modifier.padding(24.dp)
+            )
+        }
     }
 }
