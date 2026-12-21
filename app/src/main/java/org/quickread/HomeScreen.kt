@@ -49,6 +49,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -69,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
@@ -157,10 +160,17 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
     val types = remember { DocType.values().filter { it != DocType.IMAGE } }
     val counts = remember(docs) { docs.groupingBy { it.type }.eachCount() }
 
-    val filtered = remember(docs, query, filter) {
+    val pins by vm.favorites.collectAsStateWithLifecycle()
+    val filtered = remember(docs, query, filter, pins) {
         docs.filter {
             (filter < 0 || it.type == types[filter]) &&
                 (query.isBlank() || it.name.contains(query, ignoreCase = true))
+        }.sortedByDescending { it.key in pins }
+    }
+    LaunchedEffect(query) {
+        if (query.isNotBlank()) {
+            delay(1200)
+            vm.addLog("Searched library: " + query.trim())
         }
     }
 
@@ -200,10 +210,10 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(vertical = 10.dp)
     ) {
-        item { FilterChip("All  ${docs.size}", filter < 0) { filter = -1 } }
+        item { FilterChip("All  ${docs.size}", filter < 0) { filter = -1; vm.addLog("Filter: All") } }
         itemsIndexed(types) { i, t ->
             val n = counts[t] ?: 0
-            if (n > 0) FilterChip("${t.title}  $n", filter == i) { filter = i }
+            if (n > 0) FilterChip("${t.title}  $n", filter == i) { filter = i; vm.addLog("Filter: " + t.title) }
         }
     }
 
@@ -216,6 +226,7 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
 
 @Composable
 private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
+    val pins by vm.favorites.collectAsStateWithLifecycle()
     if (wide) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(340.dp),
@@ -225,7 +236,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             gridItems(list, key = { it.key }) { d ->
-                DocRow(d) { vm.open(d) }
+                DocRow(d, vm, d.key in pins, { vm.open(d) }, { vm.toggleFavorite(d) })
             }
         }
     } else {
@@ -235,17 +246,17 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(list, key = { it.key }) { d ->
-                DocRow(d) { vm.open(d) }
+                DocRow(d, vm, d.key in pins, { vm.open(d) }, { vm.toggleFavorite(d) })
             }
         }
     }
 }
 
 @Composable
-private fun DocRow(doc: DocItem, onOpen: () -> Unit) {
+private fun DocRow(doc: DocItem, vm: AppViewModel, pinned: Boolean, onOpen: () -> Unit, onPin: () -> Unit) {
     val g = G
     val date = remember(doc.modified) {
-        if (doc.modified > 0) DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.modified)) else ""
+        if (doc.modified > 0) fullDate(doc.modified) else ""
     }
     val meta = listOf(doc.type.title, formatSize(doc.size), date).filter { it.isNotEmpty() }.joinToString("  ·  ")
     Row(
@@ -275,6 +286,17 @@ private fun DocRow(doc: DocItem, onOpen: () -> Unit) {
                 overflow = TextOverflow.Ellipsis
             )
         }
+        Text(
+            "\uD83D\uDCCC",
+            fontSize = 20.sp,
+            modifier = Modifier
+                .alpha(if (pinned) 1f else 0.28f)
+                .size(42.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onPin)
+                .padding(8.dp)
+        )
+        DocMenuButton(doc, vm)
     }
 }
 
@@ -421,7 +443,10 @@ private fun SettingsTab(vm: AppViewModel, onRequestAccess: () -> Unit) {
                     PillButton("Allow access", onRequestAccess)
                 } else {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        PillButton("Refresh list", { vm.rescan() }, filled = false)
+                        PillButton("Refresh list", {
+                            vm.addLog("Refreshed file list (Settings)")
+                            vm.rescan()
+                        }, filled = false)
                         Spacer(Modifier.width(12.dp))
                         Text("${docs.size} found", color = g.sub, fontSize = 14.sp)
                     }

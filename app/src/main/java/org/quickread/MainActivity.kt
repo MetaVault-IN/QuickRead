@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val requestAccess = {
+                vm.addLog("Requested file access")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     // Android 11+: the single "All files access" switch.
                     try {
@@ -82,6 +83,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val pick = {
+                vm.addLog("Opened file picker")
                 picker.launch(
                     arrayOf(
                         "application/pdf",
@@ -142,6 +144,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(i: Intent?) {
         i ?: return
+        if (i.action == Intent.ACTION_VIEW || i.action == Intent.ACTION_SEND) vm.addLog("Opened from another app")
         val uri: Uri? = when (i.action) {
             Intent.ACTION_VIEW -> i.data
             Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {
@@ -158,6 +161,7 @@ class MainActivity : ComponentActivity() {
     private fun openUri(uri: Uri) {
         val d = docFromUri(this, uri)
         if (d == null) {
+            vm.addLog("Unsupported file type tried")
             android.widget.Toast.makeText(this, "Unsupported file type", android.widget.Toast.LENGTH_SHORT).show()
         } else {
             vm.open(d)

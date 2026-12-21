@@ -20,6 +20,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recents = MutableStateFlow(prefs.recents())
     val favorites = MutableStateFlow(prefs.favorites())
     val logs = MutableStateFlow(prefs.logs())
+    val notes = MutableStateFlow(prefs.notes())
     val theme = MutableStateFlow(prefs.theme)
     val opened = MutableStateFlow<DocItem?>(null)
     val message = MutableStateFlow<String?>(null)
@@ -33,6 +34,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var autoChecked = false
 
     init {
+        AppLog.sink = { addLog(it) }
         viewModelScope.launch(Dispatchers.IO) {
             cleanTemp()
             val cached = IndexCache.load(getApplication<Application>())
@@ -81,12 +83,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 docs.value = sorted
                 IndexCache.save(getApplication<Application>(), sorted)
                 scanning.value = false
+                addLog("File scan finished: " + sorted.size + " documents")
             }
         }
     }
 
     fun addLog(message: String) {
-        val l = (listOf(System.currentTimeMillis() to message) + logs.value).take(100)
+        val l = (listOf(System.currentTimeMillis() to message) + logs.value).take(300)
         logs.value = l
         prefs.saveLogs(l)
     }
@@ -94,6 +97,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearLogs() {
         logs.value = emptyList()
         prefs.saveLogs(emptyList())
+        addLog("Logs cleared")
     }
 
     fun open(doc: DocItem) {
@@ -111,9 +115,55 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFavorite(doc: DocItem) {
         val s = favorites.value.toMutableSet()
-        if (!s.add(doc.key)) s.remove(doc.key)
+        val pinned = s.add(doc.key)
+        if (!pinned) s.remove(doc.key)
+        addLog((if (pinned) "Pinned: " else "Unpinned: ") + doc.name)
         favorites.value = s
         prefs.saveFavorites(s)
+    }
+
+    fun setNote(doc: DocItem, text: String) {
+        val t = text.trim()
+        val m = notes.value.toMutableMap()
+        if (t.isEmpty()) m.remove(doc.key) else m[doc.key] = t
+        notes.value = m
+        prefs.saveNote(doc.key, t)
+        addLog("Edited note: " + doc.name)
+    }
+
+    private fun replaceDoc(old: DocItem, new: DocItem) {
+        docs.value = docs.value.map { if (it.key == old.key) new else it }.sortedByDescending { it.modified }
+        val r = recents.value.map { if (it.key == old.key) new else it }
+        recents.value = r
+        prefs.saveRecents(r)
+        val list = docs.value
+        viewModelScope.launch(Dispatchers.IO) { IndexCache.save(getApplication<Application>(), list) }
+    }
+
+    /** Returns an error message, or null on success. */
+    fun rename(doc: DocItem, newName: String): String? {
+        val p = doc.path ?: return "Only files stored on this device can be renamed."
+        val n = newName.trim()
+        if (n.isEmpty() || n.startsWith(".")) return "Please write a name."
+        if (n.contains('/') || n.contains('\\') || n.contains(':') || n.contains('*') || n.contains('?') ||
+            n.contains('"') || n.contains('<') || n.contains('>') || n.contains('|')
+        ) return "These characters are not allowed: / \\ : * ? \" < > |"
+        val src = File(p)
+        val dst = File(src.parentFile, n)
+        if (dst.absolutePath == src.absolutePath) return null
+        if (dst.exists()) return "A file with this name already exists."
+        if (!src.renameTo(dst)) return "Could not rename. Check that file access is allowed."
+        val nd = docFromFile(dst) ?: return "Could not rename."
+        replaceDoc(doc, nd)
+        addLog("Renamed: " + doc.name + " → " + nd.name)
+        return null
+    }
+
+    /** Re-reads size and date of a file after it was changed. */
+    fun refreshFile(doc: DocItem) {
+        val p = doc.path ?: return
+        val nd = docFromFile(File(p)) ?: return
+        replaceDoc(doc, nd)
     }
 
     fun setTheme(mode: Int) {

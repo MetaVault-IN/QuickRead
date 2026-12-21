@@ -78,6 +78,12 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
             search.reset()
         } else vm.close()
     }
+    LaunchedEffect(search.query) {
+        if (search.query.isNotBlank()) {
+            kotlinx.coroutines.delay(1200)
+            vm.addLog("Searched \"" + search.query.trim() + "\" in " + doc.name)
+        }
+    }
     val canSearch = doc.type != DocType.IMAGE
     val canZoom = doc.type == DocType.TEXT || doc.type == DocType.CSV || doc.type == DocType.WORD ||
         doc.type == DocType.ODT || doc.type == DocType.RTF || (doc.type == DocType.HTML)
@@ -107,13 +113,16 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
                 )
             }
             if (canZoom) {
-                GlassTextButton("A−", { textSp = (textSp - 10).coerceAtLeast(60) })
+                GlassTextButton("A−", { textSp = (textSp - 10).coerceAtLeast(60); vm.addLog("Text size " + textSp + "%") })
                 Spacer(Modifier.width(6.dp))
-                GlassTextButton("A+", { textSp = (textSp + 10).coerceAtMost(250) })
+                GlassTextButton("A+", { textSp = (textSp + 10).coerceAtMost(250); vm.addLog("Text size " + textSp + "%") })
                 Spacer(Modifier.width(6.dp))
             }
             if (doc.type == DocType.HTML) {
-                GlassTextButton(if (htmlSource) "Page" else "Source", { htmlSource = !htmlSource })
+                GlassTextButton(if (htmlSource) "Page" else "Source", {
+                    htmlSource = !htmlSource
+                    vm.addLog("HTML view: " + (if (htmlSource) "Source" else "Page"))
+                })
                 Spacer(Modifier.width(6.dp))
             }
             if (canSearch) {

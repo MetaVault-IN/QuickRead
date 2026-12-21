@@ -227,7 +227,15 @@ fun PdfViewer(doc: DocItem, search: SearchState) {
             val file = src ?: return@PasswordPrompt
             scope.launch {
                 busy = true
-                ui = openPdf(ctx, file, pw).toUi()
+                val r = openPdf(ctx, file, pw)
+                AppLog.add(
+                    when (r) {
+                        is PdfOpen.Ok -> "PDF unlocked with password"
+                        PdfOpen.WrongPassword -> "Wrong PDF password entered"
+                        else -> "PDF password attempt failed"
+                    }
+                )
+                ui = r.toUi()
                 busy = false
             }
         }

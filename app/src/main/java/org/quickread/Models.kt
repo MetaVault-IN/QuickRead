@@ -163,6 +163,17 @@ class Prefs(ctx: Context) {
         sp.edit().putString("recents", arr.toString()).apply()
     }
 
+    fun notes(): Map<String, String> {
+        val m = HashMap<String, String>()
+        for ((k, v) in sp.all) if (k.startsWith("note:") && v is String) m[k.removePrefix("note:")] = v
+        return m
+    }
+
+    fun saveNote(key: String, text: String) {
+        if (text.isBlank()) sp.edit().remove("note:$key").apply()
+        else sp.edit().putString("note:$key", text).apply()
+    }
+
     fun logs(): List<Pair<Long, String>> = try {
         val arr = JSONArray(sp.getString("logs", "[]") ?: "[]")
         (0 until arr.length()).map {
