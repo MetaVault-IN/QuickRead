@@ -209,7 +209,11 @@ fun <T> AsyncContent(key: Any, load: () -> T, content: @Composable (T) -> Unit) 
     val r = state
     when {
         r == null -> LoadingBox()
-        r.isFailure -> ErrorBox(r.exceptionOrNull()?.message)
+        r.isFailure -> {
+            val t = r.exceptionOrNull()
+            LaunchedEffect(t) { if (t != null) AppLog.error("open document", t) }
+            ErrorBox(t?.message ?: t?.javaClass?.simpleName)
+        }
         else -> content(r.getOrThrow())
     }
 }

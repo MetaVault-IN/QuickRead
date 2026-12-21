@@ -185,6 +185,7 @@ suspend fun openPdf(ctx: Context, src: File, password: String?): PdfOpen = withC
             }
         }
     } catch (e: Throwable) {
+        if (e !is kotlinx.coroutines.CancellationException) AppLog.error("open PDF", e)
         PdfOpen.Fail(e.message ?: "This PDF could not be opened.")
     }
 }

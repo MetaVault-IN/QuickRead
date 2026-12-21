@@ -43,13 +43,23 @@ class SearchState {
     }
 }
 
-/** Prepares an HTML file for the document. Heavy: call on a background thread. */
+/** Prepares an HTML file for the document. Heavy: call on a background thread. Results are cached. */
 fun buildViewFile(ctx: android.content.Context, doc: DocItem, htmlSource: Boolean): File {
     val src = materialize(ctx, doc)
     if (doc.type == DocType.HTML && !htmlSource) return src
-    val root = File(ctx.cacheDir, "view")
-    root.deleteRecursively()
-    val dir = File(root, System.nanoTime().toString()).apply { mkdirs() }
+    val root = File(ctx.cacheDir, "vc")
+    val id = (doc.key + "|" + doc.size + "|" + doc.modified + "|" + src.length() + "|" + htmlSource).hashCode().toUInt().toString(16)
+    val dir = File(root, id)
+    val out = File(dir, "view.html")
+    if (out.isFile && out.length() > 0) {
+        out.setLastModified(System.currentTimeMillis())
+        dir.setLastModified(System.currentTimeMillis())
+        AppLog.add("Opened from saved copy: " + doc.name)
+        return out
+    }
+    dir.deleteRecursively()
+    dir.mkdirs()
+    val t0 = System.currentTimeMillis()
     val title = doc.name
     val html = when (doc.type) {
         DocType.WORD -> DocHtml.render(DocxParser.parse(src, dir), title)
@@ -60,9 +70,13 @@ fun buildViewFile(ctx: android.content.Context, doc: DocItem, htmlSource: Boolea
         DocType.CSV -> TextHtml.csv(src, title)
         else -> TextHtml.plain(TextHtml.readText(src), title) // TEXT and HTML source
     }
-    val out = File(dir, "view.html")
     out.writeText(html, Charsets.UTF_8)
-    AppLog.add("Converted " + doc.name + " (" + html.length + " characters)")
+    AppLog.add("Converted " + doc.name + " (" + html.length + " characters, " + (System.currentTimeMillis() - t0) + " ms)")
+    // keep only the 6 most recent converted documents
+    runCatching {
+        val all = root.listFiles()?.sortedByDescending { it.lastModified() } ?: emptyList()
+        all.drop(6).forEach { it.deleteRecursively() }
+    }
     return out
 }
 
@@ -75,7 +89,6 @@ fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
         onDispose {
             search.onQuery = {}
             search.onNav = {}
-            if (file.absolutePath.contains("/cache/view/")) file.parentFile?.deleteRecursively()
         }
     }
     Box(
@@ -103,7 +116,7 @@ fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
                         override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
                             if (r.isForMainFrame) {
                                 failure = "Page could not be shown (" + e.description + ")"
-                                AppLog.add("Viewer error: " + e.description)
+                                AppLog.error("viewer", e.description.toString())
                             }
                         }
 
@@ -136,7 +149,7 @@ fun WebDocViewer(file: File, wide: Boolean, zoom: Int, search: SearchState) {
                     val small = file.length() in 1..(8L * 1024 * 1024)
                     if (small) {
                         val html = try {
-                            if (file.absolutePath.contains("/cache/view/")) file.readText(Charsets.UTF_8)
+                            if (file.absolutePath.contains("/cache/vc/")) file.readText(Charsets.UTF_8)
                             else TextHtml.readText(file)
                         } catch (e: Exception) {
                             ""

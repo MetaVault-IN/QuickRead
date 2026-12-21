@@ -134,13 +134,20 @@ object PdfTools {
     fun merge(ctx: Context, inputs: List<File>, progress: Progress): ToolResult {
         if (inputs.size < 2) throw ToolException("Choose at least two PDF files.")
         init(ctx)
-        inputs.forEach { load(it).close() } // validates and detects protected files early
-        progress(0.2f)
+        progress(0.1f)
         val out = uniqueFile(outDir(ctx), "Merged", "pdf")
         val m = PDFMergerUtility()
         inputs.forEach { m.addSource(it) }
         m.destinationFileName = out.absolutePath
-        m.mergeDocuments(MemoryUsageSetting.setupMainMemoryOnly())
+        try {
+            m.mergeDocuments(MemoryUsageSetting.setupMainMemoryOnly())
+        } catch (e: InvalidPasswordException) {
+            out.delete()
+            throw ToolException("One of the files is password-protected. Use Unlock PDF first.")
+        } catch (e: IOException) {
+            out.delete()
+            throw ToolException("One of the files is not a valid PDF (" + (e.message ?: "error") + ").")
+        }
         progress(1f)
         return ToolResult(listOf(out), "${inputs.size} files merged")
     }

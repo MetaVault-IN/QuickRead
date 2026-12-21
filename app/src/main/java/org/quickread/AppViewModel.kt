@@ -37,6 +37,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         AppLog.sink = { addLog(it) }
         viewModelScope.launch(Dispatchers.IO) {
             cleanTemp()
+            // warm up the PDF engine in the background so tools and search start fast
+            runCatching { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplication<Application>().applicationContext) }
             val cached = IndexCache.load(getApplication<Application>())
             if (cached.isNotEmpty()) docs.value = cached
             cacheLoaded = true
@@ -48,6 +50,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun cleanTemp() {
         val cache = getApplication<Application>().cacheDir
         runCatching { File(cache, "open").deleteRecursively() }
+        runCatching { File(cache, "view").deleteRecursively() }
+        runCatching { File(cache, "tools").deleteRecursively() }
+        runCatching {
+            // converted pages are kept for a few days so a document reopens instantly
+            val limit = System.currentTimeMillis() - 3L * 24 * 60 * 60 * 1000
+            File(cache, "vc").listFiles()?.forEach { if (it.lastModified() < limit) it.deleteRecursively() }
+        }
         runCatching {
             cache.listFiles { f -> f.name.startsWith("unlocked_") }?.forEach { it.delete() }
         }

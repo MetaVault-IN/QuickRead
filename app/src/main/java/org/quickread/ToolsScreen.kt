@@ -216,6 +216,7 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
                 } catch (e: OutOfMemoryError) {
                     RunState.Failed("This file is too large for the phone's memory.")
                 } catch (e: Throwable) {
+                    AppLog.error(tool.title, e)
                     RunState.Failed(e.message ?: "Something went wrong.")
                 }
             }
@@ -224,7 +225,7 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
                     r.result.files.forEach { vm.addFile(it) }
                     vm.addLog("Tool used: " + tool.title + " (" + r.result.files.size + " file(s) created)")
                 }
-                is RunState.Failed -> vm.addLog("Tool failed: " + tool.title + " – " + r.message)
+                is RunState.Failed -> vm.addLog("ERROR [" + tool.title + "] " + r.message)
                 else -> {}
             }
             state = r

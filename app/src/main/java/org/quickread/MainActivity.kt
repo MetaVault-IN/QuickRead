@@ -45,6 +45,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // write a crash into the App logs (saved immediately) before the app closes
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, ex ->
+            try {
+                val p = Prefs(applicationContext)
+                val l = (listOf(System.currentTimeMillis() to "ERROR [crash] " + AppLog.describe(ex)) + p.logs()).take(300)
+                p.saveLogs(l, now = true)
+            } catch (_: Throwable) {
+            }
+            previous?.uncaughtException(th, ex)
+        }
         vm.setAccess(hasStorageAccess())
         if (savedInstanceState == null) handleIntent(intent)
 

@@ -184,10 +184,11 @@ class Prefs(ctx: Context) {
         emptyList()
     }
 
-    fun saveLogs(list: List<Pair<Long, String>>) {
+    fun saveLogs(list: List<Pair<Long, String>>, now: Boolean = false) {
         val arr = JSONArray()
         list.forEach { arr.put(JSONObject().put("t", it.first).put("m", it.second)) }
-        sp.edit().putString("logs", arr.toString()).apply()
+        val e = sp.edit().putString("logs", arr.toString())
+        if (now) e.commit() else e.apply()
     }
 
     fun favorites(): Set<String> = sp.getStringSet("favs", emptySet())?.toSet() ?: emptySet()

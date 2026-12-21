@@ -561,7 +561,7 @@ private fun AppLogsCard(vm: AppViewModel) {
                 Text("Nothing yet.", color = g.sub, fontSize = 13.sp)
             }
             logs.forEach { e ->
-                Text(e.second, color = g.text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(e.second, color = if (e.second.startsWith("ERROR")) Color(0xFFFF453A) else g.text, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(fmt.format(Date(e.first)), color = g.sub, fontSize = 11.sp)
                 Spacer(Modifier.height(6.dp))
             }
