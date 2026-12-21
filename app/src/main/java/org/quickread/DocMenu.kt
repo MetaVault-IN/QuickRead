@@ -1,6 +1,19 @@
 package org.quickread
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -19,8 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -73,6 +84,23 @@ private fun readPdfMeta(ctx: android.content.Context, f: File): PdfMeta {
     }
 }
 
+@Composable
+private fun MenuItem(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    val g = G
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 18.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = g.text, fontSize = 17.sp, modifier = Modifier.weight(1f))
+        Icon(icon, null, tint = g.text, modifier = Modifier.size(20.dp))
+    }
+}
+
+@Composable
+private fun MenuDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(G.sub.copy(alpha = 0.18f)))
+}
+
 /** The "⋮" button of a document row with Rename, Share, Info and Edit information. */
 @Composable
 fun DocMenuButton(doc: DocItem, vm: AppViewModel) {
@@ -92,23 +120,51 @@ fun DocMenuButton(doc: DocItem, vm: AppViewModel) {
                 .clickable { menu = true }
                 .padding(9.dp)
         )
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(g.paper)) {
-            DropdownMenuItem(text = { Text("Rename", color = g.text) }, onClick = { menu = false; dlg = Dlg.Rename })
-            DropdownMenuItem(
-                text = { Text("Info", color = g.text) },
-                onClick = { menu = false; vm.addLog("Viewed info: " + doc.name); dlg = Dlg.Info }
-            )
-            DropdownMenuItem(
-                text = { Text("Edit information", color = g.text) },
-                onClick = { menu = false; dlg = Dlg.Edit }
-            )
+        if (menu) {
+            Popup(
+                alignment = Alignment.TopEnd,
+                onDismissRequest = { menu = false },
+                properties = PopupProperties(focusable = true)
+            ) {
+                val sc = remember { Animatable(0.82f) }
+                LaunchedEffect(Unit) { sc.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = 520f)) }
+                Column(
+                    Modifier
+                        .graphicsLayer {
+                            scaleX = sc.value
+                            scaleY = sc.value
+                            alpha = ((sc.value - 0.82f) / 0.18f).coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(1f, 0f)
+                        }
+                        .padding(8.dp)
+                        .width(210.dp)
+                        .shadow(18.dp, RoundedCornerShape(24.dp), ambientColor = Color(0x33000000), spotColor = Color(0x44000000))
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(g.paper.copy(alpha = 0.55f))
+                        .glass(RoundedCornerShape(24.dp))
+                ) {
+                    MenuItem("Rename", Icons.Rounded.Edit) { menu = false; dlg = Dlg.Rename }
+                    MenuDivider()
+                    MenuItem("Share", Icons.Rounded.Share) {
+                        menu = false
+                        vm.addLog("Shared: " + doc.name)
+                        shareDoc(ctx, doc)
+                    }
+                    MenuDivider()
+                    MenuItem("Info", Icons.Rounded.Info) {
+                        menu = false
+                        vm.addLog("Viewed info: " + doc.name)
+                        dlg = Dlg.Info
+                    }
+                }
+            }
         }
     }
 
     when (dlg) {
         Dlg.Rename -> RenameDialog(doc, vm) { dlg = Dlg.None }
         Dlg.Info -> InfoDialog(doc, vm) { dlg = Dlg.None }
-        Dlg.Edit -> EditInfoDialog(doc, vm) { dlg = Dlg.None }
+        Dlg.Edit -> {}
         Dlg.None -> {}
     }
 }
