@@ -95,14 +95,6 @@ fun DocMenuButton(doc: DocItem, vm: AppViewModel) {
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(g.paper)) {
             DropdownMenuItem(text = { Text("Rename", color = g.text) }, onClick = { menu = false; dlg = Dlg.Rename })
             DropdownMenuItem(
-                text = { Text("Share", color = g.text) },
-                onClick = {
-                    menu = false
-                    vm.addLog("Shared: " + doc.name)
-                    shareDoc(ctx, doc)
-                }
-            )
-            DropdownMenuItem(
                 text = { Text("Info", color = g.text) },
                 onClick = { menu = false; vm.addLog("Viewed info: " + doc.name); dlg = Dlg.Info }
             )

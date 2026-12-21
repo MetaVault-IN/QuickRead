@@ -18,7 +18,7 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * AES-256-GCM file encryption, fully offline.
  * File layout: "QRAES1" | mode(1) | salt(16) | iv(12) | ciphertext+tag
- * mode 0 = password (PBKDF2-SHA256), mode 1 = random 64-character key (256 bits, hex).
+ * mode 0 = password (PBKDF2-SHA256), mode 1 = random 64-character key (hashed with SHA-256 into a 256-bit key).
  */
 object AesVault {
     const val MAX_BYTES = 30L * 1024 * 1024
@@ -26,24 +26,28 @@ object AesVault {
     private const val ITER = 120_000
     private val rnd = SecureRandom()
 
-    /** 64 random hex characters = 256 bits. */
+    // 42 easy-to-read characters: capital letters, digits and symbols (no O, I, 0, 1)
+    private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*+=?"
+
+    /** 64 random characters (capitals, numbers and symbols), about 345 bits of randomness. */
     fun randomKey(): String {
-        val b = ByteArray(32)
-        rnd.nextBytes(b)
-        return b.joinToString("") { "%02x".format(it) }
+        val sb = StringBuilder()
+        repeat(64) { sb.append(ALPHABET[rnd.nextInt(ALPHABET.length)]) }
+        return sb.toString()
     }
 
-    /** Shows the key in groups of 4 so it is easy to read and write down. */
-    fun pretty(key: String): String = key.chunked(4).joinToString(" ")
+    /** 4 rows x 4 groups of 4 characters. */
+    fun rows(key: String): List<String> = key.chunked(16).map { it.chunked(4).joinToString(" ") }
 
-    fun cleanKey(s: String): String = s.filter { !it.isWhitespace() && it != '-' }.lowercase()
+    fun cleanKey(s: String): String = s.filter { !it.isWhitespace() }.uppercase()
 
-    fun isValidKey(s: String): Boolean = cleanKey(s).let { it.length == 64 && it.all { c -> c in "0123456789abcdef" } }
-
-    private fun hex(s: String): ByteArray = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+    fun isValidKey(s: String): Boolean = cleanKey(s).let { it.length == 64 && it.all { c -> ALPHABET.indexOf(c) >= 0 } }
 
     private fun deriveKey(secret: String, useKey: Boolean, salt: ByteArray): SecretKeySpec {
-        if (useKey) return SecretKeySpec(hex(cleanKey(secret)), "AES")
+        if (useKey) {
+            val h = java.security.MessageDigest.getInstance("SHA-256").digest(cleanKey(secret).toByteArray(Charsets.UTF_8))
+            return SecretKeySpec(h, "AES")
+        }
         val spec = PBEKeySpec(secret.toCharArray(), salt, ITER, 256)
         val raw = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
         spec.clearPassword()
@@ -62,7 +66,7 @@ object AesVault {
 
     fun encrypt(ctx: Context, src: File, secret: String, useKey: Boolean, progress: Progress): ToolResult {
         if (src.length() > MAX_BYTES) throw ToolException("This file is bigger than 30 MB. Choose a smaller file.")
-        if (useKey && !isValidKey(secret)) throw ToolException("The key must be exactly 64 characters (0-9, a-f).")
+        if (useKey && !isValidKey(secret)) throw ToolException("The key must be exactly 64 characters (capital letters, numbers and symbols).")
         if (!useKey && secret.isEmpty()) throw ToolException("Please type a password.")
         val salt = ByteArray(16).also { rnd.nextBytes(it) }
         val iv = ByteArray(12).also { rnd.nextBytes(it) }
@@ -101,7 +105,7 @@ object AesVault {
         val mode = modeOf(src)
         if (mode < 0) throw ToolException("This is not a QuickRead encrypted (.aes) file.")
         val useKey = mode == 1
-        if (useKey && !isValidKey(secret)) throw ToolException("The key must be exactly 64 characters (0-9, a-f).")
+        if (useKey && !isValidKey(secret)) throw ToolException("The key must be exactly 64 characters (capital letters, numbers and symbols).")
         if (!useKey && secret.isEmpty()) throw ToolException("Please type the password.")
         val name = src.name.removeSuffix(".aes").ifBlank { "decrypted" }
         val base = name.substringBeforeLast('.', name)

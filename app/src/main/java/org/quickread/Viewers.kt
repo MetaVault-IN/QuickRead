@@ -90,7 +90,6 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
             vm.addLog("Searched \"" + search.query.trim() + "\" in " + doc.name)
         }
     }
-    var showCopy by remember(doc.key) { mutableStateOf(false) }
     val canSearch = doc.type != DocType.IMAGE
     val canZoom = doc.type == DocType.TEXT || doc.type == DocType.CSV || doc.type == DocType.WORD ||
         doc.type == DocType.ODT || doc.type == DocType.RTF || (doc.type == DocType.HTML)
@@ -139,16 +138,10 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
                 })
             }
         }
-        if (showCopy) CopyTextDialog(doc, search, vm) { showCopy = false }
         if (canSearch && search.open) SearchBar(search)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (doc.type) {
-                DocType.PDF -> {
-                    PdfViewer(doc, search)
-                    Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)) {
-                        PillButton("Copy text", { showCopy = true })
-                    }
-                }
+                DocType.PDF -> PdfViewer(doc, search)
                 DocType.IMAGE -> ImageViewer(doc)
                 else -> {
                     val ctx = LocalContext.current

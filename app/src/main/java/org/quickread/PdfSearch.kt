@@ -42,6 +42,54 @@ class PdfTextIndex(private val pages: List<PageText>) {
         return out
     }
 
+    // ---- text selection (long press) ----
+    fun pageLen(page: Int): Int = pages.getOrNull(page)?.text?.length ?: 0
+
+    fun pageString(page: Int, s: Int, e: Int): String =
+        pages.getOrNull(page)?.text?.substring(s.coerceAtLeast(0), e.coerceAtMost(pageLen(page)))?.trim() ?: ""
+
+    fun selRects(page: Int, s: Int, e: Int): List<HitRect> {
+        val p = pages.getOrNull(page) ?: return emptyList()
+        if (p.w <= 0f || p.h <= 0f || e <= s) return emptyList()
+        return rectsFor(p, s, e.coerceAtMost(p.text.length))
+    }
+
+    /** Index of the character nearest to a point (fractions of the page), or -1. */
+    fun charAt(page: Int, fx: Float, fy: Float): Int {
+        val p = pages.getOrNull(page) ?: return -1
+        if (p.text.isEmpty() || p.w <= 0f || p.h <= 0f) return -1
+        val px = fx * p.w
+        val py = fy * p.h
+        var best = -1
+        var bd = Float.MAX_VALUE
+        for (i in p.text.indices) {
+            val x = p.box[i * 4]
+            if (x.isNaN()) continue
+            val y = p.box[i * 4 + 1]
+            val w = p.box[i * 4 + 2]
+            val h = p.box[i * 4 + 3]
+            val dx = maxOf(maxOf(x - px, 0f), px - (x + w))
+            val dy = maxOf(maxOf(y - py, 0f), py - (y + h))
+            val d = dx * dx + dy * dy * 4f
+            if (d < bd) { bd = d; best = i }
+        }
+        return best
+    }
+
+    fun wordStart(page: Int, i: Int): Int {
+        val t = pages[page].text
+        var j = i.coerceIn(0, t.length - 1)
+        while (j > 0 && !t[j - 1].isWhitespace()) j--
+        return j
+    }
+
+    fun wordEnd(page: Int, i: Int): Int {
+        val t = pages[page].text
+        var j = i.coerceIn(0, t.length - 1)
+        while (j < t.length && !t[j].isWhitespace()) j++
+        return j
+    }
+
     private fun rectsFor(p: PageText, s: Int, e: Int): List<HitRect> {
         val res = ArrayList<HitRect>()
         var x0 = 0f; var y0 = 0f; var x1 = 0f; var y1 = 0f

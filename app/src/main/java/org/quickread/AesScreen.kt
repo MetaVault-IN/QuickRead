@@ -139,15 +139,15 @@ fun AesTab(vm: AppViewModel, header: @Composable () -> Unit) {
                     }
                     Spacer(Modifier.height(12.dp))
                     if (useKey) {
-                        Text(AesVault.pretty(genKey), color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        KeyBlock(genKey)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "Copy this key and keep it in a private safe place. Without it nobody can open the file again, not even us.",
+                            "Copy this key (4 rows) and keep it in a private safe place. Without it nobody can open the file again, not even us.",
                             color = g.sub, fontSize = 12.sp
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PillButton("Copy key", { copyText(ctx, "QuickRead key", genKey); vm.addLog("AES-256 key copied") }, Modifier.weight(1f))
+                            PillButton("Copy key", { copyText(ctx, "QuickRead key", AesVault.rows(genKey).joinToString("\n")); vm.addLog("AES-256 key copied") }, Modifier.weight(1f))
                             PillButton("New key", { genKey = AesVault.randomKey() }, Modifier.weight(1f), filled = false)
                         }
                     } else {
@@ -181,9 +181,9 @@ fun AesTab(vm: AppViewModel, header: @Composable () -> Unit) {
                 ResultCard(r, vm)
                 usedKey?.let { k ->
                     OptionCard("Your key") {
-                        Text(AesVault.pretty(k), color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        KeyBlock(k)
                         Spacer(Modifier.height(10.dp))
-                        PillButton("Copy key", { copyText(ctx, "QuickRead key", k) }, Modifier.fillMaxWidth())
+                        PillButton("Copy key", { copyText(ctx, "QuickRead key", AesVault.rows(k).joinToString("\n")) }, Modifier.fillMaxWidth())
                     }
                 }
             }
@@ -195,4 +195,16 @@ private fun copyText(ctx: Context, label: String, text: String) {
     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     cm.setPrimaryClip(ClipData.newPlainText(label, text))
     android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+}
+
+@Composable
+private fun KeyBlock(key: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        AesVault.rows(key).forEach {
+            Text(
+                it, color = G.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, maxLines = 1
+            )
+        }
+    }
 }

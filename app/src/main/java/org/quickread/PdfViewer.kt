@@ -9,11 +9,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -48,6 +51,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +67,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -344,6 +350,46 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
     }
     val byPage = remember(matches) { matches.withIndex().groupBy({ it.value.page }, { it }) }
 
+    // ---- long-press text selection (press on a word, drag to extend, then Copy)
+    val haptic = LocalHapticFeedback.current
+    var sel by remember(s) { mutableStateOf<IntArray?>(null) }      // page, start, end
+    var anchor by remember(s) { mutableStateOf<IntArray?>(null) }   // start, end of the pressed word
+
+    suspend fun ensureIndex(): PdfTextIndex? {
+        index?.let { return it }
+        val built = withContext(Dispatchers.IO) { runCatching { PdfSearch.build(ctx, s.file) }.getOrNull() }
+        if (built != null) index = built
+        return built
+    }
+
+    fun startSel(page: Int, fx: Float, fy: Float) {
+        scope.launch {
+            if (index == null) android.widget.Toast.makeText(ctx, "Preparing text…", android.widget.Toast.LENGTH_SHORT).show()
+            val ix = ensureIndex()
+            if (ix == null || !ix.hasText) {
+                android.widget.Toast.makeText(ctx, "No selectable text in this PDF", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val c = ix.charAt(page, fx, fy)
+            if (c < 0) { sel = null; return@launch }
+            val a = ix.wordStart(page, c)
+            val b = ix.wordEnd(page, c)
+            anchor = intArrayOf(a, b)
+            sel = intArrayOf(page, a, b)
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    fun dragSel(page: Int, fx: Float, fy: Float) {
+        val ix = index ?: return
+        val an = anchor ?: return
+        if (sel == null) return
+        val c = ix.charAt(page, fx, fy)
+        if (c < 0) return
+        sel = if (c >= an[0]) intArrayOf(page, an[0], ix.wordEnd(page, c))
+        else intArrayOf(page, ix.wordStart(page, c), an[1])
+    }
+
     Box(
         Modifier
             .fillMaxSize()
@@ -377,8 +423,28 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
             ) {
                 items(s.pageCount, key = { it }) { i ->
                     val hits = byPage[i]?.flatMap { iv -> iv.value.rects.map { r -> r to (iv.index == cur) } }
-                    PdfPage(s, i, widthPx, hits)
+                    val selR = sel?.takeIf { it[0] == i }?.let { index?.selRects(i, it[1], it[2]) }
+                    PdfPage(s, i, widthPx, hits, selR, ::startSel, ::dragSel) { sel = null }
                 }
+            }
+        }
+        sel?.let { sl ->
+            Row(
+                Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                GlassTextButton("Copy", {
+                    val t = index?.pageString(sl[0], sl[1], sl[2]) ?: ""
+                    if (t.isNotEmpty()) {
+                        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("PDF text", t))
+                        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                        AppLog.add("Copied text from PDF")
+                    }
+                    sel = null
+                })
+                GlassTextButton("Select page", { index?.let { sel = intArrayOf(sl[0], 0, it.pageLen(sl[0])) } })
+                GlassTextButton("✕", { sel = null })
             }
         }
         Box(
@@ -395,7 +461,19 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
 }
 
 @Composable
-private fun PdfPage(s: PdfSession, index: Int, widthPx: Int, hits: List<Pair<HitRect, Boolean>>?) {
+private fun PdfPage(
+    s: PdfSession,
+    index: Int,
+    widthPx: Int,
+    hits: List<Pair<HitRect, Boolean>>?,
+    selRects: List<HitRect>?,
+    onSelStart: (Int, Float, Float) -> Unit,
+    onSelDrag: (Int, Float, Float) -> Unit,
+    onClear: () -> Unit
+) {
+    val start by rememberUpdatedState(onSelStart)
+    val drag by rememberUpdatedState(onSelDrag)
+    val clear by rememberUpdatedState(onClear)
     var bmp by remember(index) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(index, widthPx) {
         val b = s.render(index, widthPx)
@@ -408,6 +486,18 @@ private fun PdfPage(s: PdfSession, index: Int, widthPx: Int, hits: List<Pair<Hit
             .aspectRatio(ratio)
             .clip(RoundedCornerShape(6.dp))
             .background(Color.White)
+            .pointerInput(index) { detectTapGestures(onTap = { clear() }) }
+            .pointerInput(index) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { o -> start(index, o.x / size.width, o.y / size.height) },
+                    onDrag = { c, _ ->
+                        c.consume()
+                        drag(index, c.position.x / size.width, c.position.y / size.height)
+                    },
+                    onDragEnd = {},
+                    onDragCancel = {}
+                )
+            }
     ) {
         val b = bmp
         if (b != null) {
@@ -417,6 +507,17 @@ private fun PdfPage(s: PdfSession, index: Int, widthPx: Int, hits: List<Pair<Hit
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        if (selRects != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                for (r in selRects) {
+                    drawRect(
+                        color = Color(0x553B82F6),
+                        topLeft = Offset(r.x * size.width, r.y * size.height),
+                        size = Size(r.w * size.width, r.h * size.height)
+                    )
+                }
+            }
         }
         if (hits != null) {
             Canvas(Modifier.fillMaxSize()) {

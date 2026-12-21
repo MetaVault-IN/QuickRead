@@ -457,10 +457,9 @@ private fun SettingsTab(vm: AppViewModel, onRequestAccess: () -> Unit) {
             }
             SettingsCard("Privacy") {
                 Text(
-                    "• No internet permission – the app cannot go online.\n" +
-                        "• No accounts, no ads, no analytics.\n" +
-                        "• Password-protected PDFs are unlocked on-device; the password is never stored.\n" +
-                        "• HTML pages are shown with scripts and network loads turned off.",
+                    "• No internet\n" +
+                        "• No ads\n" +
+                        "• No third-party app sharing",
                     color = g.sub,
                     fontSize = 14.sp
                 )

@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,13 +54,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+internal val LockOpenIcon: androidx.compose.ui.graphics.vector.ImageVector by lazy {
+    androidx.compose.ui.graphics.vector.ImageVector.Builder(
+        name = "LockOpen", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f
+    ).addPath(
+        pathData = androidx.compose.ui.graphics.vector.addPathNodes(
+            "M12,17c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zM18,8h-1L17,6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6h1.9c0,-1.71 1.39,-3.1 3.1,-3.1 1.71,0 3.1,1.39 3.1,3.1v2L6,8c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2L20,10c0,-1.1 -0.9,-2 -2,-2zM18,20L6,20L6,10h12v10z"
+        ),
+        fill = androidx.compose.ui.graphics.SolidColor(Color.Black)
+    ).build()
+}
+
 enum class Tool(
     val title: String,
     val hint: String,
     val badge: String,
     val color: Color,
     val multi: Boolean,
-    val mimes: Array<String>
+    val mimes: Array<String>,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector? = null
 ) {
     Merge("Merge PDF", "Combine several PDFs into one", "A+B", Color(0xFFFF453A), true, arrayOf("application/pdf")),
     Split("Split PDF", "Cut pages or ranges into new PDFs", "A|B", Color(0xFFFF9F0A), false, arrayOf("application/pdf")),
@@ -68,8 +81,8 @@ enum class Tool(
     WordToPdf("Word to PDF", "Word, ODT or RTF into a PDF", "PDF", Color(0xFF5E5CE6), false, arrayOf("*/*")),
     JpgToPdf("JPG to PDF", "Pictures into one PDF", "JPG", Color(0xFFBF5AF2), true, arrayOf("image/jpeg", "image/png", "image/webp")),
     PdfToJpg("PDF to JPG", "Save every page as a picture", "IMG", Color(0xFF32ADE6), false, arrayOf("application/pdf")),
-    Protect("Protect PDF", "Lock a PDF with a password", "\uD83D\uDD12", Color(0xFFFF375F), false, arrayOf("application/pdf")),
-    Unlock("Unlock PDF", "Remove a PDF password", "\uD83D\uDD13", Color(0xFF64D2FF), false, arrayOf("application/pdf"))
+    Protect("Protect PDF", "Lock a PDF with a password", "", Color(0xFFFF375F), false, arrayOf("application/pdf"), Icons.Rounded.Lock),
+    Unlock("Unlock PDF", "Remove a PDF password", "", Color(0xFF64D2FF), false, arrayOf("application/pdf"), LockOpenIcon)
 }
 
 @Composable
@@ -133,7 +146,9 @@ private fun ToolTile(tool: Tool, modifier: Modifier, onClick: () -> Unit) {
                 .background(tool.color, RoundedCornerShape(15.dp)),
             contentAlignment = Alignment.Center
         ) {
-            Text(tool.badge, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+            val ic = tool.icon
+            if (ic != null) androidx.compose.material3.Icon(ic, tool.title, tint = Color.White, modifier = Modifier.size(26.dp))
+            else Text(tool.badge, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
         }
         Spacer(Modifier.height(10.dp))
         Text(
@@ -390,7 +405,6 @@ internal fun ResultCard(r: ToolResult, vm: AppViewModel) {
                     if (d != null) vm.open(d)
                     else android.widget.Toast.makeText(ctx, "Saved: ${first.name}", android.widget.Toast.LENGTH_SHORT).show()
                 }, Modifier.weight(1f))
-                PillButton("Share", { shareFiles(ctx, r.files) }, Modifier.weight(1f), filled = false)
             }
         }
     }
