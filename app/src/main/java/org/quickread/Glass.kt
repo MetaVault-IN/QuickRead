@@ -134,6 +134,7 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .fillMaxSize()
+            .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
             .background(Brush.verticalGradient(listOf(g.bgTop, g.bgBottom)))
     ) {
         val w = size.width

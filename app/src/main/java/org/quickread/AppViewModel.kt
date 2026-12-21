@@ -38,8 +38,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         AppLog.sink = { addLog(it) }
         viewModelScope.launch(Dispatchers.IO) {
             cleanTemp()
-            // warm up the PDF engine in the background so tools and search start fast
-            runCatching { com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(getApplication<Application>().applicationContext) }
             val cached = IndexCache.load(getApplication<Application>())
             if (cached.isNotEmpty()) docs.value = cached
             cacheLoaded = true
@@ -75,7 +73,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun maybeScan() {
         if (!hasAccess.value || !cacheLoaded || autoChecked) return
         autoChecked = true
-        val stale = IndexCache.ageMs(getApplication<Application>()) > 3L * 24 * 60 * 60 * 1000
+        val stale = IndexCache.ageMs(getApplication<Application>()) > 7L * 24 * 60 * 60 * 1000
         if (docs.value.isEmpty() || stale) rescan()
     }
 
@@ -107,8 +105,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addLog(message: String) {
         val l = (listOf(System.currentTimeMillis() to message) + logs.value).take(300)
         logs.value = l
-        prefs.saveLogs(l)
+        saveJob?.cancel()
+        if (message.startsWith("ERROR") || message.startsWith("App ")) {
+            prefs.saveLogs(l)
+        } else {
+            saveJob = viewModelScope.launch(Dispatchers.IO) {
+                kotlinx.coroutines.delay(2000)
+                prefs.saveLogs(l)
+            }
+        }
     }
+
+    private var saveJob: Job? = null
 
     fun clearLogs() {
         logs.value = emptyList()
