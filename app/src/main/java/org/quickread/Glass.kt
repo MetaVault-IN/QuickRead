@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -85,7 +86,7 @@ private fun glassColors(dark: Boolean): GlassColors =
         stroke = listOf(Color.White.copy(alpha = 0.42f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.20f)),
         highlight = Color.White.copy(alpha = 0.10f),
         accent = Color(0xFF0A84FF), accent2 = Color(0xFFBF5AF2),
-        orbs = listOf(Color(0x800A84FF), Color(0x66BF5AF2), Color(0x4430D158)),
+        orbs = listOf(Color(0x660A84FF), Color(0x55FF2D6F), Color(0x4430D158), Color(0x55A855F7), Color(0x55FFB800)),
         paper = Color(0xFF1C1C1E), paperText = Color(0xFFE5E5EA),
         paperHeader = Color(0xFF2C2C2E), paperLine = Color(0xFF3A3A3C)
     ) else GlassColors(
@@ -96,7 +97,7 @@ private fun glassColors(dark: Boolean): GlassColors =
         stroke = listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.65f)),
         highlight = Color.White.copy(alpha = 0.45f),
         accent = Color(0xFF007AFF), accent2 = Color(0xFF5E5CE6),
-        orbs = listOf(Color(0x8C5AC8FA), Color(0x66BF5AF2), Color(0x55FF9F0A)),
+        orbs = listOf(Color(0x802E9BFF), Color(0x70FF3B7A), Color(0x6634D17A), Color(0x70A855F7), Color(0x88FFC02E)),
         paper = Color.White, paperText = Color(0xFF1C1C1E),
         paperHeader = Color(0xFFF2F2F7), paperLine = Color(0xFFE0E0E6)
     )
@@ -145,9 +146,11 @@ fun AmbientBackground(modifier: Modifier = Modifier) {
             )
         }
         val base = minOf(w, h * 0.8f)
-        orb(g.orbs[0], w * 0.25f, h * 0.14f, base * 0.95f)
-        orb(g.orbs[1], w * 0.88f, h * 0.52f, base * 0.85f)
-        orb(g.orbs[2], w * 0.30f, h * 0.90f, base * 0.90f)
+        orb(g.orbs[0], w * 0.15f, h * 0.10f, base * 0.95f)   // blue
+        orb(g.orbs[1], w * 0.95f, h * 0.20f, base * 0.80f)   // red / pink
+        orb(g.orbs[2], w * 0.05f, h * 0.55f, base * 0.80f)   // green
+        orb(g.orbs[3], w * 0.95f, h * 0.65f, base * 0.85f)   // purple
+        orb(g.orbs[4], w * 0.35f, h * 0.95f, base * 0.90f)   // yellow / gold
     }
 }
 
@@ -167,6 +170,24 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp)): Modifier = compose
             )
         }
         .border(1.dp, Brush.linearGradient(g.stroke), shape)
+}
+
+/** Same squish, plus a long press (used to start selecting documents). */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.bounceClick(onClick: () -> Unit, onLongClick: () -> Unit): Modifier = composed {
+    val src = remember { MutableInteractionSource() }
+    val pressed by src.collectIsPressedAsState()
+    val s by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "press"
+    )
+    this
+        .graphicsLayer {
+            scaleX = s
+            scaleY = s
+        }
+        .combinedClickable(interactionSource = src, indication = null, onClick = onClick, onLongClick = onLongClick)
 }
 
 /** Spring "squish" on press, like iOS controls. */

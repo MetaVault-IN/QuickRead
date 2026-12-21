@@ -3,6 +3,16 @@ package org.quickread
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -91,6 +101,10 @@ fun HomeScreen(
     modifier: Modifier = Modifier
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.Library) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val allDocs by vm.docs.collectAsStateWithLifecycle()
+    BackHandler(enabled = selected.isNotEmpty()) { selected = emptySet() }
     BackHandler(enabled = tab == HomeTab.Settings) { tab = HomeTab.Library }
     val openSettings = {
         vm.addLog("Opened Settings")
@@ -100,7 +114,7 @@ fun HomeScreen(
     Box(modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             when (tab) {
-                HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings)
+                HomeTab.Library -> LibraryTab(vm, onRequestAccess, onPick, openSettings, selected) { selected = it }
                 HomeTab.Tools -> ToolsTab(vm) {
                     ScreenHeader("PDF Tools", "Free · offline · private") {
                         GlassIconButton(Icons.Rounded.Settings, "Settings", openSettings)
@@ -114,14 +128,60 @@ fun HomeScreen(
                 HomeTab.Settings -> SettingsTab(vm, onRequestAccess)
             }
         }
-        FloatingTabBar(
-            selected = tab,
-            onSelect = { tab = it },
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
-        )
+        AnimatedVisibility(
+            visible = selected.isEmpty(),
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            FloatingTabBar(
+                selected = tab,
+                onSelect = { tab = it },
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 12.dp)
+            )
+        }
+        // the dustbin rises from the bottom centre while documents are selected
+        AnimatedVisibility(
+            visible = selected.isNotEmpty(),
+            enter = fadeIn() + slideInVertically { it * 2 },
+            exit = fadeOut() + slideOutVertically { it * 2 },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            Box(
+                Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp)
+                    .size(72.dp)
+                    .bounceClick { confirmDelete = true }
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color(0xFFFF5C8A), Color(0xFFFF2D6F)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Delete, "Delete", tint = Color.White, modifier = Modifier.size(32.dp))
+            }
+        }
+        if (confirmDelete) {
+            val n = selected.size
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                containerColor = G.paper,
+                title = { Text(if (n == 1) "Delete 1 document?" else "Delete $n documents?", color = G.text) },
+                text = { Text("They will be deleted from your phone. This cannot be undone.", color = G.sub) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton({
+                        val list = allDocs.filter { it.key in selected }
+                        confirmDelete = false
+                        selected = emptySet()
+                        vm.deleteDocs(list)
+                    }) { Text("Delete", color = Color(0xFFFF2D6F), fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton({ confirmDelete = false }) { Text("Cancel") }
+                }
+            )
+        }
     }
 }
 
@@ -163,7 +223,14 @@ private fun ScreenHeader(
 }
 
 @Composable
-private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: () -> Unit, onSettings: () -> Unit) {
+private fun LibraryTab(
+    vm: AppViewModel,
+    onRequestAccess: () -> Unit,
+    onPick: () -> Unit,
+    onSettings: () -> Unit,
+    selected: Set<String>,
+    setSelected: (Set<String>) -> Unit
+) {
     val docs by vm.docs.collectAsStateWithLifecycle()
     val scanning by vm.scanning.collectAsStateWithLifecycle()
     val hasAccess by vm.hasAccess.collectAsStateWithLifecycle()
@@ -193,22 +260,32 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
         else -> "${docs.size} documents"
     }
 
-    ScreenHeader("QuickRead", subtitle, brand = true) {
-        if (scanning) {
-            CircularProgressIndicator(
-                color = G.accent,
-                strokeWidth = 2.5.dp,
-                modifier = Modifier.padding(end = 12.dp).size(22.dp)
-            )
-        }
-        if (hasAccess) {
-            GlassIconButton(Icons.Rounded.Refresh, "Refresh", {
-                vm.addLog("Refreshed file list")
-                vm.rescan()
-            })
+    if (selected.isNotEmpty()) {
+        ScreenHeader(selected.size.toString() + " selected") {
+            GlassTextButton("All", { setSelected(filtered.map { it.key }.toSet()) })
             Spacer(Modifier.width(8.dp))
+            GlassIconButton(Icons.Rounded.Close, "Cancel", { setSelected(emptySet()) })
         }
-        GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+    } else {
+        ScreenHeader("QuickRead", subtitle, brand = true) {
+            if (scanning) {
+                CircularProgressIndicator(
+                    color = G.accent,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.padding(end = 12.dp).size(22.dp)
+                )
+            }
+            if (hasAccess) {
+                GlassIconButton(Icons.Rounded.Refresh, "Refresh", {
+                    vm.addLog("Refreshed file list")
+                    vm.rescan()
+                })
+                Spacer(Modifier.width(8.dp))
+            }
+            GlassIconButton(Icons.Rounded.Settings, "Settings", onSettings)
+        }
+
+
     }
 
     if (!hasAccess) {
@@ -233,13 +310,14 @@ private fun LibraryTab(vm: AppViewModel, onRequestAccess: () -> Unit, onPick: ()
     if (filtered.isEmpty() && !scanning) {
         EmptyState(if (docs.isEmpty()) "No documents found yet." else "Nothing matches your search.")
     } else {
-        DocList(filtered, vm, wide)
+        DocList(filtered, vm, wide, selected, setSelected)
     }
 }
 
 @Composable
-private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
-    val pins by vm.favorites.collectAsStateWithLifecycle()
+private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean, selected: Set<String>, setSelected: (Set<String>) -> Unit) {
+    val selecting = selected.isNotEmpty()
+    fun toggle(d: DocItem) { setSelected(if (d.key in selected) selected - d.key else selected + d.key) }
     if (wide) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(340.dp),
@@ -249,7 +327,7 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             gridItems(list, key = { it.key }) { d ->
-                DocRow(d, vm, d.key in pins, { vm.open(d) }, {})
+                DocRow(d, vm, selecting, d.key in selected, { if (selecting) toggle(d) else vm.open(d) }, { toggle(d) })
             }
         }
     } else {
@@ -259,14 +337,14 @@ private fun DocList(list: List<DocItem>, vm: AppViewModel, wide: Boolean) {
             modifier = Modifier.fillMaxSize()
         ) {
             items(list, key = { it.key }) { d ->
-                DocRow(d, vm, d.key in pins, { vm.open(d) }, {})
+                DocRow(d, vm, selecting, d.key in selected, { if (selecting) toggle(d) else vm.open(d) }, { toggle(d) })
             }
         }
     }
 }
 
 @Composable
-private fun DocRow(doc: DocItem, vm: AppViewModel, pinned: Boolean, onOpen: () -> Unit, onPin: () -> Unit) {
+private fun DocRow(doc: DocItem, vm: AppViewModel, selecting: Boolean, isSel: Boolean, onOpen: () -> Unit, onLong: () -> Unit) {
     val g = G
     val date = remember(doc.modified) {
         if (doc.modified > 0) fullDate(doc.modified) else ""
@@ -275,11 +353,27 @@ private fun DocRow(doc: DocItem, vm: AppViewModel, pinned: Boolean, onOpen: () -
     Row(
         Modifier
             .fillMaxWidth()
-            .bounceClick(onOpen)
+            .bounceClick(onOpen, onLong)
             .glass(RoundedCornerShape(22.dp))
+            .background(if (isSel) g.accent.copy(alpha = 0.16f) else Color.Transparent)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        AnimatedVisibility(visible = selecting, enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+            Row {
+                Box(
+                    Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(if (isSel) g.accent else Color.Transparent)
+                        .border(2.dp, if (isSel) g.accent else g.sub, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isSel) Icon(Icons.Rounded.Check, "Selected", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+            }
+        }
         FileBadge(doc.type, 48.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -299,7 +393,7 @@ private fun DocRow(doc: DocItem, vm: AppViewModel, pinned: Boolean, onOpen: () -
                 overflow = TextOverflow.Ellipsis
             )
         }
-        DocMenuButton(doc, vm)
+        if (!selecting) DocMenuButton(doc, vm)
     }
 }
 

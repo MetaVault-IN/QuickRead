@@ -18,16 +18,16 @@ enum class DocType(
     val color: Color,
     val exts: Set<String>
 ) {
-    PDF("PDF", "PDF", Color(0xFFFF453A), setOf("pdf")),
+    PDF("PDF", "PDF", Color(0xFFFF2D6F), setOf("pdf")),
     WORD("DOC", "Word", Color(0xFF0A84FF), setOf("docx")),
     SHEET("XLS", "Excel", Color(0xFF30D158), setOf("xlsx")),
-    SLIDES("PPT", "Slides", Color(0xFFFF9F0A), setOf("pptx")),
-    HTML("HTML", "Web", Color(0xFFBF5AF2), setOf("html", "htm", "xhtml")),
-    TEXT("TXT", "Text", Color(0xFF8E8E93), setOf("txt", "md", "markdown", "log", "json", "xml")),
-    CSV("CSV", "CSV", Color(0xFF00B894), setOf("csv", "tsv")),
-    RTF("RTF", "RTF", Color(0xFF5E5CE6), setOf("rtf")),
-    ODT("ODT", "ODT", Color(0xFF32ADE6), setOf("odt")),
-    IMAGE("IMG", "Images", Color(0xFF5AC8FA), setOf("jpg", "jpeg", "png", "webp", "gif", "bmp"));
+    SLIDES("PPT", "Slides", Color(0xFFFFB800), setOf("pptx")),
+    HTML("HTML", "Web", Color(0xFFA855F7), setOf("html", "htm", "xhtml")),
+    TEXT("TXT", "Text", Color(0xFFA855F7), setOf("txt", "md", "markdown", "log", "json", "xml")),
+    CSV("CSV", "CSV", Color(0xFF30D158), setOf("csv", "tsv")),
+    RTF("RTF", "RTF", Color(0xFFFFB800), setOf("rtf")),
+    ODT("ODT", "ODT", Color(0xFF0A84FF), setOf("odt")),
+    IMAGE("IMG", "Images", Color(0xFF30D158), setOf("jpg", "jpeg", "png", "webp", "gif", "bmp"));
 
     companion object {
         private val byExt: Map<String, DocType> =

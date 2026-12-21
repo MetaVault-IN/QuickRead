@@ -9,6 +9,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
@@ -188,6 +189,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         addLog("Changed theme to " + listOf("System", "Light", "Dark").getOrElse(mode) { "System" })
         theme.value = mode
         prefs.theme = mode
+    }
+
+    /** Deletes the chosen documents from the phone (and from the list). */
+    fun deleteDocs(list: List<DocItem>) {
+        if (list.isEmpty()) return
+        viewModelScope.launch {
+            val failed = withContext(Dispatchers.IO) {
+                val bad = HashSet<String>()
+                for (d in list) {
+                    val p = d.path ?: continue
+                    try {
+                        val f = File(p)
+                        if (f.exists() && !f.delete()) bad.add(d.key)
+                    } catch (e: Exception) {
+                        bad.add(d.key)
+                    }
+                }
+                bad
+            }
+            val gone = list.filter { it.key !in failed }.map { it.key }.toSet()
+            for (d in list) addLog(if (d.key in failed) "ERROR [delete] Could not delete " + d.name else "Deleted: " + d.name)
+            docs.value = docs.value.filter { it.key !in gone }
+            val r = recents.value.filter { it.key !in gone }
+            recents.value = r
+            prefs.saveRecents(r)
+            withContext(Dispatchers.IO) { IndexCache.save(getApplication<Application>(), docs.value) }
+            flash(
+                if (failed.isEmpty()) (gone.size.toString() + " deleted")
+                else (gone.size.toString() + " deleted, " + failed.size + " could not be deleted")
+            )
+        }
     }
 
     fun flash(text: String) {
