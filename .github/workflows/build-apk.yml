@@ -28,7 +28,20 @@ jobs:
           gradle-version: 8.7
 
       - name: Build release APK (small and fast)
-        run: gradle assembleRelease --stacktrace
+        shell: bash
+        run: gradle assembleRelease --stacktrace 2>&1 | tee build.log
+
+      - name: Show build errors (only when the build fails)
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Build errors"
+            echo '```'
+            grep -E "^e: |error:|What went wrong|Execution failed|FAILED" -A2 build.log | sed 's#file:///home/runner/work/QuickRead/QuickRead/##' | head -80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^e: " build.log | sed 's#file:///home/runner/work/QuickRead/QuickRead/app/src/main/java/org/quickread/##' | head -10 | while IFS= read -r l; do echo "::error::$l"; done
 
       - name: Rename APK
         run: cp app/build/outputs/apk/release/app-release.apk QuickRead.apk

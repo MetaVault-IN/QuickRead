@@ -286,7 +286,9 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
         scope.launch { listState.animateScrollToItem(m.page, off) }
     }
 
+    LaunchedEffect(current) { search.page = current - 1 }
     DisposableEffect(s) {
+        search.pdfFile = s.file
         search.onQuery = { q ->
             job?.cancel()
             if (q.isBlank()) {
@@ -334,6 +336,7 @@ private fun PdfPages(s: PdfSession, search: SearchState) {
         }
         onDispose {
             job?.cancel()
+            search.pdfFile = null
             search.onQuery = {}
             search.onNav = {}
             search.note = null

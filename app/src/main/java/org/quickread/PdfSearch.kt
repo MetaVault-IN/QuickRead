@@ -130,3 +130,24 @@ object PdfSearch {
         }
     }
 }
+
+/** Plain text of a PDF page (or all pages) for the "Copy text" feature. */
+object PdfCopy {
+    fun extract(ctx: Context, file: File, page: Int?): String {
+        PDFBoxResourceLoader.init(ctx.applicationContext)
+        val doc = PDDocument.load(file)
+        try {
+            val st = PDFTextStripper()
+            st.sortByPosition = true
+            if (page != null) {
+                val p = (page + 1).coerceIn(1, doc.numberOfPages.coerceAtLeast(1))
+                st.startPage = p
+                st.endPage = p
+            }
+            val text = st.getText(doc)
+            return text.replace("\r\n", "\n").trim().take(3_000_000)
+        } finally {
+            doc.close()
+        }
+    }
+}

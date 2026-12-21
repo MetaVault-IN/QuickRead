@@ -31,6 +31,9 @@ class SearchState {
     var current by mutableIntStateOf(0)
     var total by mutableIntStateOf(0)
     var note by mutableStateOf<String?>(null)
+    /** PDF only: page currently on screen (0-based) and the readable file, used by "Copy text". */
+    var page by mutableIntStateOf(0)
+    var pdfFile: File? = null
     var onQuery: (String) -> Unit = {}
     var onNav: (Boolean) -> Unit = {}
 

@@ -64,6 +64,12 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -84,6 +90,7 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
             vm.addLog("Searched \"" + search.query.trim() + "\" in " + doc.name)
         }
     }
+    var showCopy by remember(doc.key) { mutableStateOf(false) }
     val canSearch = doc.type != DocType.IMAGE
     val canZoom = doc.type == DocType.TEXT || doc.type == DocType.CSV || doc.type == DocType.WORD ||
         doc.type == DocType.ODT || doc.type == DocType.RTF || (doc.type == DocType.HTML)
@@ -125,6 +132,10 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
                 })
                 Spacer(Modifier.width(6.dp))
             }
+            if (doc.type == DocType.PDF) {
+                GlassTextButton("Copy", { showCopy = true })
+                Spacer(Modifier.width(6.dp))
+            }
             if (canSearch) {
                 GlassIconButton(Icons.Rounded.Search, "Search", {
                     if (search.open) search.reset() else vm.addLog("Searched inside: " + doc.name)
@@ -132,6 +143,7 @@ private fun ViewerContent(doc: DocItem, vm: AppViewModel) {
                 })
             }
         }
+        if (showCopy) CopyTextDialog(doc, search, vm) { showCopy = false }
         if (canSearch && search.open) SearchBar(search)
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (doc.type) {
@@ -312,4 +324,86 @@ fun ViewerScreen(doc: DocItem, vm: AppViewModel) {
             ViewerContent(doc, vm)
         }
     }
+}
+
+@Composable
+private fun CopyTextDialog(doc: DocItem, search: SearchState, vm: AppViewModel, onClose: () -> Unit) {
+    val g = G
+    val ctx = LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val file = search.pdfFile
+    val page = search.page
+    var text by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        text = if (file == null) "" else withContext(Dispatchers.IO) {
+            try {
+                PdfCopy.extract(ctx, file, page)
+            } catch (e: Throwable) {
+                AppLog.error("copy text", e)
+                ""
+            }
+        }
+    }
+    fun copied(label: String, value: String) {
+        clipboard.setText(androidx.compose.ui.text.AnnotatedString(value))
+        vm.addLog("Copied text ($label) from " + doc.name)
+        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = g.paper,
+        title = { Text("Copy text – page " + (page + 1), color = g.text) },
+        text = {
+            val t = text
+            when {
+                t == null -> Text("Reading text…", color = g.sub)
+                t.isBlank() -> Text(
+                    "This page has no selectable text (it may be a scanned picture).",
+                    color = g.sub
+                )
+                else -> androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(
+                        t,
+                        color = g.text,
+                        fontSize = 14.sp,
+                        modifier = Modifier.verticalScroll(rememberScrollState())
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row {
+                val t = text
+                if (!t.isNullOrBlank()) {
+                    TextButton({ copied("page " + (page + 1), t); onClose() }) { Text("Copy page") }
+                }
+                if (file != null) {
+                    TextButton({
+                        if (busy) return@TextButton
+                        busy = true
+                        scope.launch {
+                            val all = withContext(Dispatchers.IO) {
+                                try {
+                                    PdfCopy.extract(ctx, file, null)
+                                } catch (e: Throwable) {
+                                    AppLog.error("copy all text", e)
+                                    ""
+                                }
+                            }
+                            busy = false
+                            if (all.isBlank()) {
+                                android.widget.Toast.makeText(ctx, "No selectable text found", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                copied("all pages", all)
+                                onClose()
+                            }
+                        }
+                    }) { Text(if (busy) "Please wait…" else "Copy all") }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClose) { Text("Close") } }
+    )
 }
