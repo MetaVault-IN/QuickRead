@@ -11,8 +11,8 @@ android {
         applicationId = "org.quickread.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
         // Keep only English strings from libraries -> smaller APK.
         resourceConfigurations += listOf("en")
     }
