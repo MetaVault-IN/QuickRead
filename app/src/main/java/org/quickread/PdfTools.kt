@@ -994,4 +994,234 @@ private class DocPdfWriter(private val model: DocModel) {
         }
         y += 8f
     }
+
+    // ------------------------------------------------------------ Organize pages
+
+    /** pages = list of (original page number, extra rotation in degrees) in the new order. */
+    fun organize(ctx: Context, src: File, pages: List<Pair<Int, Int>>, progress: Progress): ToolResult {
+        init(ctx)
+        if (pages.isEmpty()) throw ToolException("Keep at least one page.")
+        val out = uniqueFile(outDir(ctx), "${baseName(src)} - organized", "pdf")
+        try {
+            load(src).use { doc ->
+                PDDocument().use { nd ->
+                    for ((k, pr) in pages.withIndex()) {
+                        val old = doc.getPage(pr.first)
+                        val np = nd.importPage(old)
+                        np.rotation = (((old.rotation + pr.second) % 360) + 360) % 360
+                        progress((k + 1f) / pages.size)
+                    }
+                    nd.save(out)
+                }
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            if (e is ToolException) throw e
+            throw ToolException("Could not organize this PDF (${e.message ?: "error"}).")
+        }
+        return ToolResult(listOf(out), "New PDF with ${pages.size} page(s).")
+    }
+
+    /** Small page picture for the Organize grid. */
+    fun thumb(src: File, index: Int): Bitmap = pageBitmap(src, index, 260)
+
+    // ------------------------------------------------------------ Watermark / page numbers helpers
+
+    private class Geo(val page: PDPage) {
+        val box = page.cropBox
+        val rot = ((page.rotation % 360) + 360) % 360
+        val w = box.width
+        val h = box.height
+        val wd = if (rot == 90 || rot == 270) h else w
+        val hd = if (rot == 90 || rot == 270) w else h
+
+        /** Point of the page as the person sees it (from top-left) -> PDF coordinates. */
+        fun pt(xd: Float, yd: Float): Pair<Float, Float> {
+            val r = when (rot) {
+                90 -> Pair(yd, xd)
+                180 -> Pair(w - xd, yd)
+                270 -> Pair(w - yd, h - xd)
+                else -> Pair(xd, h - yd)
+            }
+            return Pair(box.lowerLeftX + r.first, box.lowerLeftY + r.second)
+        }
+    }
+
+    private fun pdFont(kind: Int, bold: Boolean = true) = when (kind) {
+        1 -> if (bold) com.tom_roush.pdfbox.pdmodel.font.PDType1Font.TIMES_BOLD else com.tom_roush.pdfbox.pdmodel.font.PDType1Font.TIMES_ROMAN
+        2 -> if (bold) com.tom_roush.pdfbox.pdmodel.font.PDType1Font.COURIER_BOLD else com.tom_roush.pdfbox.pdmodel.font.PDType1Font.COURIER
+        else -> if (bold) com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA_BOLD else com.tom_roush.pdfbox.pdmodel.font.PDType1Font.HELVETICA
+    }
+
+    // ------------------------------------------------------------ Watermark
+
+    /**
+     * text or image watermark.  sizeF 0..1, opacity 0..1, angle in degrees (counter-clockwise),
+     * position 0 centre, 1 tile, 2 top, 3 bottom.
+     */
+    fun watermark(
+        ctx: Context, src: File, text: String?, image: File?, fontKind: Int, rgb: Int,
+        sizeF: Float, opacity: Float, angle: Float, position: Int, progress: Progress
+    ): ToolResult {
+        init(ctx)
+        if (text.isNullOrBlank() && image == null) throw ToolException("Type the watermark text or choose a picture.")
+        val out = uniqueFile(outDir(ctx), "${baseName(src)} - watermark", "pdf")
+        try {
+            load(src).use { doc ->
+                var img: com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject? = null
+                var imgRatio = 1f
+                if (text.isNullOrBlank() && image != null) {
+                    val o = BitmapFactory.Options().apply { inSampleSize = 1 }
+                    var bm = BitmapFactory.decodeFile(image.absolutePath, o)
+                        ?: throw ToolException("This picture could not be opened.")
+                    val big = maxOf(bm.width, bm.height)
+                    if (big > 1400) {
+                        val f = 1400f / big
+                        bm = Bitmap.createScaledBitmap(bm, (bm.width * f).toInt().coerceAtLeast(1), (bm.height * f).toInt().coerceAtLeast(1), true)
+                    }
+                    imgRatio = bm.height.toFloat() / bm.width
+                    img = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, bm)
+                }
+                val font = pdFont(fontKind)
+                val imgX = img
+                val label = text?.trim().orEmpty()
+                if (imgX == null) {
+                    try { font.getStringWidth(label) } catch (e: Exception) {
+                        throw ToolException("Use English letters, numbers and common symbols only for the text.")
+                    }
+                }
+                val n = doc.numberOfPages
+                val r = ((rgb shr 16) and 255)
+                val g = ((rgb shr 8) and 255)
+                val b = (rgb and 255)
+                for (i in 0 until n) {
+                    val page = doc.getPage(i)
+                    val geo = Geo(page)
+                    val frac = if (position == 1) 0.15f + 0.35f * sizeF else 0.2f + 0.7f * sizeF
+                    val wMark = frac * geo.wd
+                    val fs: Float
+                    val hMark: Float
+                    if (imgX == null) {
+                        val unit = font.getStringWidth(label) / 1000f
+                        fs = (wMark / unit).coerceAtLeast(6f)
+                        hMark = fs * 0.72f
+                    } else {
+                        fs = 0f
+                        hMark = wMark * imgRatio
+                    }
+                    val wReal = if (imgX == null) font.getStringWidth(label) / 1000f * fs else wMark
+                    val centers = ArrayList<Pair<Float, Float>>()
+                    when (position) {
+                        1 -> {
+                            val stepX = wReal * 1.35f
+                            val stepY = hMark * 3.2f
+                            var row = 0
+                            var y = stepY / 2
+                            while (y < geo.hd + stepY && centers.size < 150) {
+                                var x = if (row % 2 == 0) stepX / 2 else 0f
+                                while (x < geo.wd + stepX && centers.size < 150) {
+                                    centers.add(Pair(x, y)); x += stepX
+                                }
+                                y += stepY; row++
+                            }
+                        }
+                        2 -> centers.add(Pair(geo.wd / 2, hMark * 0.5f + geo.hd * 0.06f))
+                        3 -> centers.add(Pair(geo.wd / 2, geo.hd - hMark * 0.5f - geo.hd * 0.06f))
+                        else -> centers.add(Pair(geo.wd / 2, geo.hd / 2))
+                    }
+                    PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                        val gs = com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState()
+                        gs.nonStrokingAlphaConstant = opacity.coerceIn(0.03f, 1f)
+                        gs.strokingAlphaConstant = opacity.coerceIn(0.03f, 1f)
+                        cs.setGraphicsStateParameters(gs)
+                        val ang = Math.toRadians((angle + geo.rot).toDouble())
+                        for ((cx, cy) in centers) {
+                            val p = geo.pt(cx, cy)
+                            cs.saveGraphicsState()
+                            cs.transform(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(p.first, p.second))
+                            cs.transform(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(ang, 0f, 0f))
+                            if (imgX != null) {
+                                cs.drawImage(imgX, -wMark / 2, -hMark / 2, wMark, hMark)
+                            } else {
+                                cs.beginText()
+                                cs.setFont(font, fs)
+                                cs.setNonStrokingColor(r, g, b)
+                                cs.newLineAtOffset(-wReal / 2, -fs * 0.3f)
+                                cs.showText(label)
+                                cs.endText()
+                            }
+                            cs.restoreGraphicsState()
+                        }
+                    }
+                    progress((i + 1f) / n)
+                }
+                doc.save(out)
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            if (e is ToolException) throw e
+            throw ToolException("Could not add the watermark (${e.message ?: "error"}).")
+        }
+        return ToolResult(listOf(out), "Watermark added on every page.")
+    }
+
+    // ------------------------------------------------------------ Page numbers
+
+    /**
+     * pos: 0 bottom centre, 1 bottom left, 2 bottom right, 3 top centre, 4 top left, 5 top right.
+     * format: 0 "1", 1 "Page 1", 2 "1 / N", 3 "Page 1 of N".
+     */
+    fun pageNumbers(ctx: Context, src: File, pos: Int, format: Int, start: Int, fontSize: Float, rgb: Int, progress: Progress): ToolResult {
+        init(ctx)
+        val out = uniqueFile(outDir(ctx), "${baseName(src)} - numbered", "pdf")
+        try {
+            load(src).use { doc ->
+                val font = pdFont(0, bold = false)
+                val n = doc.numberOfPages
+                val r = ((rgb shr 16) and 255)
+                val g = ((rgb shr 8) and 255)
+                val b = (rgb and 255)
+                for (i in 0 until n) {
+                    val page = doc.getPage(i)
+                    val geo = Geo(page)
+                    val num = start + i
+                    val total = start + n - 1
+                    val label = when (format) {
+                        1 -> "Page $num"
+                        2 -> "$num / $total"
+                        3 -> "Page $num of $total"
+                        else -> "$num"
+                    }
+                    val tw = font.getStringWidth(label) / 1000f * fontSize
+                    val margin = 28f
+                    val xd = when (pos % 3) {
+                        1 -> margin
+                        2 -> geo.wd - margin - tw
+                        else -> (geo.wd - tw) / 2
+                    }
+                    val yd = if (pos < 3) geo.hd - margin else margin + fontSize
+                    val p = geo.pt(xd, yd)
+                    PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                        cs.saveGraphicsState()
+                        cs.transform(com.tom_roush.pdfbox.util.Matrix.getTranslateInstance(p.first, p.second))
+                        cs.transform(com.tom_roush.pdfbox.util.Matrix.getRotateInstance(Math.toRadians(geo.rot.toDouble()), 0f, 0f))
+                        cs.beginText()
+                        cs.setFont(font, fontSize)
+                        cs.setNonStrokingColor(r, g, b)
+                        cs.newLineAtOffset(0f, 0f)
+                        cs.showText(label)
+                        cs.endText()
+                        cs.restoreGraphicsState()
+                    }
+                    progress((i + 1f) / n)
+                }
+                doc.save(out)
+            }
+        } catch (e: Throwable) {
+            out.delete()
+            if (e is ToolException) throw e
+            throw ToolException("Could not add page numbers (${e.message ?: "error"}).")
+        }
+        return ToolResult(listOf(out), "Page numbers added.")
+    }
 }

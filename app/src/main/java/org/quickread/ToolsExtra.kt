@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -73,9 +75,35 @@ class EditState {
     var sw by mutableFloatStateOf(0.34f)
     var vertical by mutableStateOf(true)
     var cutPos by mutableFloatStateOf(0.5f)
+
+    // organize
+    val org = androidx.compose.runtime.mutableStateListOf<OrgPage>()
+    val thumbs = androidx.compose.runtime.mutableStateMapOf<Int, Bitmap>()
+
+    // watermark
+    var wmText by mutableStateOf("CONFIDENTIAL")
+    var wmUseImage by mutableStateOf(false)
+    var wmImage by mutableStateOf<File?>(null)
+    var wmFont by mutableIntStateOf(0)
+    var wmColor by mutableIntStateOf(0)
+    var wmSize by mutableFloatStateOf(0.5f)
+    var wmOpacity by mutableFloatStateOf(0.3f)
+    var wmAngle by mutableFloatStateOf(45f)
+    var wmPos by mutableIntStateOf(0)
+
+    // page numbers
+    var pnPos by mutableIntStateOf(0)
+    var pnFormat by mutableIntStateOf(0)
+    var pnStart by mutableStateOf("1")
+    var pnSize by mutableIntStateOf(1)
+    var pnColor by mutableIntStateOf(2)
 }
 
-private enum class PreviewMode { Crop, Cut, Sign }
+data class OrgPage(val idx: Int, val rot: Int)
+
+val Swatches = intArrayOf(0xE53935, 0x3F51B5, 0x212121, 0x9E9E9E, 0x2E7D32, 0xFF8F00)
+
+private enum class PreviewMode { Crop, Cut, Sign, Plain }
 
 @Composable
 private fun NiceSlider(value: Float, onChange: (Float) -> Unit, range: ClosedFloatingPointRange<Float>) {
@@ -110,7 +138,10 @@ private fun PageNav(st: EditState) {
 }
 
 @Composable
-private fun PagePreview(file: File, st: EditState, mode: PreviewMode) {
+private fun PagePreview(
+    file: File, st: EditState, mode: PreviewMode,
+    extra: @Composable androidx.compose.foundation.layout.BoxScope.(Float, Float) -> Unit = { _, _ -> }
+) {
     val g = G
     var bmp by remember(file) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(file, st.page) {
@@ -135,6 +166,7 @@ private fun PagePreview(file: File, st: EditState, mode: PreviewMode) {
         val wPx = with(LocalDensity.current) { maxWidth.toPx() }
         val hPx = with(LocalDensity.current) { maxHeight.toPx() }
         Image(b.asImageBitmap(), null, Modifier.fillMaxWidth())
+        extra(wPx, hPx)
         if (mode == PreviewMode.Crop) {
             Canvas(Modifier.matchParentSize()) {
                 val dim = Color(0x99000000)
@@ -422,5 +454,222 @@ private fun RadioRow(selected: Boolean, title: String, sub: String, onClick: () 
             Text(title, color = g.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
             if (sub.isNotEmpty()) Text(sub, color = g.sub, fontSize = 12.sp)
         }
+    }
+}
+
+
+// ---------------------------------------------------------------- Organize pages
+
+@Composable
+fun OrganizeOptions(file: File?, st: EditState) {
+    val g = G
+    if (file == null) return
+    LaunchedEffect(file, st.pageCount) {
+        for (i in 0 until st.pageCount) {
+            if (st.thumbs[i] == null) {
+                val b = withContext(Dispatchers.IO) { try { PdfTools.thumb(file, i) } catch (e: Throwable) { null } }
+                if (b != null) st.thumbs[i] = b
+            }
+        }
+    }
+    OptionCard("Pages (${st.org.size})") {
+        Text("Use the buttons under each page: move left or right, turn, or delete.", color = g.sub, fontSize = 12.sp)
+        Spacer(Modifier.height(8.dp))
+        val rows = st.org.withIndex().toList().chunked(3)
+        for (row in rows) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((pos, pg) in row) {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val tb = st.thumbs[pg.idx]
+                        Box(
+                            Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(10.dp))
+                                .background(Color.White.copy(alpha = 0.9f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (tb != null) {
+                                Image(
+                                    tb.asImageBitmap(), null,
+                                    Modifier.fillMaxWidth().graphicsLayer(rotationZ = pg.rot.toFloat())
+                                        .padding(if (pg.rot % 180 != 0) 14.dp else 0.dp)
+                                )
+                            }
+                        }
+                        Text("${pos + 1}", color = g.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Row(horizontalArrangement = Arrangement.Center) {
+                            Text("‹", color = if (pos > 0) g.accent else g.sub, fontSize = 22.sp,
+                                modifier = Modifier.bounceClick { if (pos > 0) { val x = st.org.removeAt(pos); st.org.add(pos - 1, x) } }.padding(horizontal = 6.dp))
+                            Text("↻", color = g.accent, fontSize = 20.sp,
+                                modifier = Modifier.bounceClick { st.org[pos] = pg.copy(rot = (pg.rot + 90) % 360) }.padding(horizontal = 6.dp))
+                            Text("✕", color = Color(0xFFFF453A), fontSize = 17.sp,
+                                modifier = Modifier.bounceClick { if (st.org.size > 1) st.org.removeAt(pos) }.padding(horizontal = 6.dp, vertical = 3.dp))
+                            Text("›", color = if (pos < st.org.size - 1) g.accent else g.sub, fontSize = 22.sp,
+                                modifier = Modifier.bounceClick { if (pos < st.org.size - 1) { val x = st.org.removeAt(pos); st.org.add(pos + 1, x) } }.padding(horizontal = 6.dp))
+                        }
+                    }
+                }
+                for (k in row.size until 3) Spacer(Modifier.weight(1f))
+            }
+        }
+        PillButton("Start again", {
+            st.org.clear(); for (i in 0 until st.pageCount) st.org.add(OrgPage(i, 0))
+        }, filled = false)
+    }
+}
+
+// ---------------------------------------------------------------- Watermark
+
+@Composable
+private fun ColorRow(selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Swatches.forEachIndexed { i, c ->
+            Box(
+                Modifier.size(38.dp).clip(CircleShape).background(Color(0xFF000000 or c.toLong())).bounceClick { onSelect(i) },
+                contentAlignment = Alignment.Center
+            ) {
+                if (i == selected) Box(Modifier.size(14.dp).clip(CircleShape).background(Color.White))
+            }
+        }
+    }
+}
+
+@Composable
+fun WatermarkOptions(file: File?, st: EditState) {
+    val g = G
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val imgPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val f = withContext(Dispatchers.IO) { copyPickedToCache(ctx, uri, File(ctx.cacheDir, "tools")) }
+            if (f != null) st.wmImage = f
+        }
+    }
+    if (file == null) return
+    val wmBmp = remember(st.wmImage) {
+        st.wmImage?.let {
+            try { android.graphics.BitmapFactory.decodeFile(it.absolutePath, android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }) }
+            catch (e: Throwable) { null }
+        }
+    }
+    OptionCard("Watermark") {
+        if (st.pageCount > 1) { PageNav(st); Spacer(Modifier.height(6.dp)) }
+        PagePreview(file, st, PreviewMode.Plain) { wPx, _ ->
+            val dens = LocalDensity.current
+            val tile = st.wmPos == 1
+            val frac = if (tile) 0.15f + 0.35f * st.wmSize else 0.2f + 0.7f * st.wmSize
+            @Composable
+            fun mark() {
+                if (st.wmUseImage) {
+                    val bm = wmBmp
+                    if (bm != null) Image(
+                        bm.asImageBitmap(), null,
+                        Modifier.width(with(dens) { (frac * wPx).toDp() }).graphicsLayer(rotationZ = -st.wmAngle, alpha = st.wmOpacity)
+                    )
+                } else {
+                    val len = st.wmText.length.coerceAtLeast(1)
+                    val fsPx = frac * wPx / (len * 0.68f)
+                    Text(
+                        st.wmText, maxLines = 1, softWrap = false,
+                        color = Color(0xFF000000 or Swatches[st.wmColor].toLong()),
+                        fontSize = with(dens) { fsPx.toSp() },
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = when (st.wmFont) { 1 -> androidx.compose.ui.text.font.FontFamily.Serif; 2 -> androidx.compose.ui.text.font.FontFamily.Monospace; else -> androidx.compose.ui.text.font.FontFamily.SansSerif },
+                        modifier = Modifier.graphicsLayer(rotationZ = -st.wmAngle, alpha = st.wmOpacity)
+                    )
+                }
+            }
+            if (tile) {
+                Column(Modifier.matchParentSize(), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) {
+                    repeat(4) { r ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            repeat(if (r % 2 == 0) 2 else 1) { mark() }
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    Modifier.matchParentSize().padding(vertical = 26.dp),
+                    contentAlignment = when (st.wmPos) { 2 -> Alignment.TopCenter; 3 -> Alignment.BottomCenter; else -> Alignment.Center }
+                ) { mark() }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Segmented(listOf("Text", "Picture"), if (st.wmUseImage) 1 else 0) { st.wmUseImage = it == 1 }
+        Spacer(Modifier.height(8.dp))
+        if (!st.wmUseImage) {
+            TextBox(st.wmText, { st.wmText = it.take(40) }, "Watermark text", androidx.compose.ui.text.input.KeyboardType.Text, false)
+            Spacer(Modifier.height(8.dp))
+            Segmented(listOf("Sans", "Serif", "Mono"), st.wmFont) { st.wmFont = it }
+            Spacer(Modifier.height(10.dp))
+            ColorRow(st.wmColor) { st.wmColor = it }
+        } else {
+            Text(st.wmImage?.name ?: "No picture chosen yet.", color = g.sub, fontSize = 13.sp, maxLines = 1)
+            Spacer(Modifier.height(6.dp))
+            PillButton(if (st.wmImage == null) "Choose picture" else "Change picture", { imgPicker.launch(arrayOf("image/*")) })
+        }
+        Spacer(Modifier.height(6.dp))
+        Text("Size", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        NiceSlider(st.wmSize, { st.wmSize = it }, 0f..1f)
+        Text("Opacity", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        NiceSlider(st.wmOpacity, { st.wmOpacity = it }, 0.05f..1f)
+        Text("Rotation  ${st.wmAngle.roundToInt()}°", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        NiceSlider(st.wmAngle, { st.wmAngle = it }, 0f..360f)
+        Text("Position", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Segmented(listOf("Center", "Tile", "Top", "Bottom"), st.wmPos) { st.wmPos = it }
+    }
+}
+
+// ---------------------------------------------------------------- Page numbers
+
+@Composable
+fun NumberOptions(file: File?, st: EditState) {
+    val g = G
+    if (file == null) return
+    val start = st.pnStart.toIntOrNull() ?: 1
+    val total = start + st.pageCount - 1
+    fun label(n: Int) = when (st.pnFormat) {
+        1 -> "Page $n"; 2 -> "$n / $total"; 3 -> "Page $n of $total"; else -> "$n"
+    }
+    OptionCard("Page numbers") {
+        if (st.pageCount > 1) { PageNav(st); Spacer(Modifier.height(6.dp)) }
+        PagePreview(file, st, PreviewMode.Plain) { wPx, _ ->
+            val dens = LocalDensity.current
+            val fs = floatArrayOf(10f, 12f, 16f)[st.pnSize]
+            val align = when (st.pnPos) {
+                0 -> Alignment.BottomCenter; 1 -> Alignment.BottomStart; 2 -> Alignment.BottomEnd
+                3 -> Alignment.TopCenter; 4 -> Alignment.TopStart; else -> Alignment.TopEnd
+            }
+            Box(Modifier.matchParentSize().padding(horizontal = 14.dp, vertical = 12.dp), contentAlignment = align) {
+                Text(
+                    label(start + st.page),
+                    color = Color(0xFF000000 or Swatches[st.pnColor].toLong()),
+                    fontSize = with(dens) { (fs * wPx / 595f).toSp() }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Segmented(listOf("Bottom", "Top"), if (st.pnPos < 3) 0 else 1) { st.pnPos = (st.pnPos % 3) + it * 3 }
+        Spacer(Modifier.height(8.dp))
+        Segmented(listOf("Left", "Center", "Right"), when (st.pnPos % 3) { 1 -> 0; 2 -> 2; else -> 1 }) {
+            st.pnPos = (st.pnPos / 3) * 3 + when (it) { 0 -> 1; 2 -> 2; else -> 0 }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Style", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        RadioRow(st.pnFormat == 0, "1", "") { st.pnFormat = 0 }
+        RadioRow(st.pnFormat == 1, "Page 1", "") { st.pnFormat = 1 }
+        RadioRow(st.pnFormat == 2, "1 / ${total}", "") { st.pnFormat = 2 }
+        RadioRow(st.pnFormat == 3, "Page 1 of ${total}", "") { st.pnFormat = 3 }
+        Spacer(Modifier.height(8.dp))
+        Text("First number", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        TextBox(st.pnStart, { st.pnStart = it.filter { c -> c.isDigit() }.take(5) }, "1", androidx.compose.ui.text.input.KeyboardType.Number, false)
+        Spacer(Modifier.height(10.dp))
+        Text("Size", color = g.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        Segmented(listOf("Small", "Normal", "Large"), st.pnSize) { st.pnSize = it }
+        Spacer(Modifier.height(10.dp))
+        ColorRow(st.pnColor) { st.pnColor = it }
     }
 }

@@ -216,8 +216,16 @@ fun HomeScreen(
 private fun BrandTitle() {
     val g = G
     Row(verticalAlignment = Alignment.Bottom) {
-        Text("Quick", fontFamily = Fonts.Script, fontWeight = FontWeight.Bold, fontSize = 42.sp, color = g.text)
-        Text("Read", fontFamily = Fonts.Script, fontWeight = FontWeight.Bold, fontSize = 42.sp, color = g.accent)
+        Text(
+            "Quick", fontFamily = Fonts.Brand, fontSize = 31.sp, color = g.text,
+            letterSpacing = (-1).sp, maxLines = 1
+        )
+        Text(
+            "Read", fontFamily = Fonts.Brand, fontSize = 31.sp, letterSpacing = (-1).sp, maxLines = 1,
+            style = androidx.compose.ui.text.TextStyle(
+                brush = androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(g.accent, Color(0xFFBF5AF2), Color(0xFFFF375F)))
+            )
+        )
     }
 }
 

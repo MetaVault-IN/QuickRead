@@ -85,7 +85,10 @@ enum class Tool(
     Unlock("Unlock PDF", "Remove a PDF password", "", Color(0xFFFF9F0A), false, arrayOf("application/pdf"), LockOpenIcon),
     ESign("E-Signature", "Sign a PDF with your finger", "SIGN", Color(0xFF64D2FF), false, arrayOf("application/pdf"), ToolIcons.Edit),
     Cut("Cut page", "Cut every page into two pages", "CUT", Color(0xFF84CC16), false, arrayOf("application/pdf"), ToolIcons.Cut),
-    Crop("Crop page", "Trim the edges of a page", "CROP", Color(0xFFE11D48), false, arrayOf("application/pdf"), ToolIcons.Crop)
+    Crop("Crop page", "Trim the edges of a page", "CROP", Color(0xFFE11D48), false, arrayOf("application/pdf"), ToolIcons.Crop),
+    Organize("Organize pages", "Reorder, rotate or delete pages", "ORG", Color(0xFF06B6D4), false, arrayOf("application/pdf"), ToolIcons.Organize),
+    Watermark("Watermark", "Put text or a picture on every page", "WM", Color(0xFFD946EF), false, arrayOf("application/pdf"), ToolIcons.Watermark),
+    PageNumbers("Page numbers", "Add a number to every page", "NO", Color(0xFF2563EB), false, arrayOf("application/pdf"), ToolIcons.Number)
 }
 
 @Composable
@@ -200,10 +203,13 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
             if (!tool.multi) files.clear()
             files.addAll(copied)
             state = RunState.Idle
-            if ((tool == Tool.ESign || tool == Tool.Crop || tool == Tool.Cut) && files.isNotEmpty()) {
+            if ((tool == Tool.ESign || tool == Tool.Crop || tool == Tool.Cut || tool == Tool.Organize || tool == Tool.Watermark || tool == Tool.PageNumbers) && files.isNotEmpty()) {
                 st.page = 0
                 try {
                     st.pageCount = withContext(Dispatchers.IO) { PdfTools.rendererPageCount(files[0]) }
+                    st.thumbs.clear()
+                    st.org.clear()
+                    for (k in 0 until st.pageCount) st.org.add(OrgPage(k, 0))
                 } catch (e: Throwable) {
                     files.clear()
                     state = RunState.Failed("This PDF could not be opened. If it has a password, unlock it first with Unlock PDF.")
@@ -238,6 +244,15 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
                         Tool.ESign -> PdfTools.sign(
                             ctx, inputs[0], sigBmp ?: throw ToolException("Draw your signature first."),
                             if (st.allPages) null else st.page, st.sx, st.sy, st.sw, prog
+                        )
+                        Tool.Organize -> PdfTools.organize(ctx, inputs[0], st.org.map { Pair(it.idx, it.rot) }, prog)
+                        Tool.Watermark -> PdfTools.watermark(
+                            ctx, inputs[0], if (st.wmUseImage) null else st.wmText, if (st.wmUseImage) st.wmImage else null,
+                            st.wmFont, Swatches[st.wmColor], st.wmSize, st.wmOpacity, st.wmAngle, st.wmPos, prog
+                        )
+                        Tool.PageNumbers -> PdfTools.pageNumbers(
+                            ctx, inputs[0], st.pnPos, st.pnFormat, st.pnStart.toIntOrNull() ?: 1,
+                            floatArrayOf(10f, 12f, 16f)[st.pnSize], Swatches[st.pnColor], prog
                         )
                         Tool.Cut -> PdfTools.cut(ctx, inputs[0], st.vertical, st.cutPos, prog)
                         Tool.Crop -> PdfTools.crop(
@@ -279,6 +294,8 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
         (tool != Tool.Split || option == 0 || ranges.isNotBlank()) &&
         (tool != Tool.Compress || option != 8 || (customKb.toIntOrNull() ?: 0) >= 20) &&
         (tool != Tool.ESign || st.sig != null) &&
+        (tool != Tool.Watermark || (if (st.wmUseImage) st.wmImage != null else st.wmText.isNotBlank())) &&
+        (tool != Tool.PageNumbers || st.pnStart.isNotEmpty()) &&
         (tool != Tool.Crop || st.l + st.t + st.r + st.b > 0.001f)
 
     androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
@@ -355,6 +372,9 @@ private fun ToolScreen(tool: Tool, vm: AppViewModel, onBack: () -> Unit) {
                     Tool.ESign -> SignOptions(files.firstOrNull(), st)
                     Tool.Cut -> CutOptions(files.firstOrNull(), st)
                     Tool.Crop -> CropOptions(files.firstOrNull(), st)
+                    Tool.Organize -> OrganizeOptions(files.firstOrNull(), st)
+                    Tool.Watermark -> WatermarkOptions(files.firstOrNull(), st)
+                    Tool.PageNumbers -> NumberOptions(files.firstOrNull(), st)
                     Tool.JpgToPdf -> OptionCard("Page size") {
                         Segmented(listOf("A4 page", "Fit picture"), option) { option = it }
                     }

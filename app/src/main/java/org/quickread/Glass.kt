@@ -344,6 +344,11 @@ object Fonts {
         androidx.compose.ui.text.font.Font(R.font.bricolage_bold, FontWeight.Bold)
     )
 
+    /** Bold, wide logo letters for the app name. */
+    val Brand: FontFamily = FontFamily(
+        androidx.compose.ui.text.font.Font(R.font.archivo_black, FontWeight.Normal)
+    )
+
     /** Elegant serif for reading documents. */
     val Reading: FontFamily = FontFamily.Serif
 }

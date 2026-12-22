@@ -48,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** AES-256 tab: encrypt any file (up to 30 MB) or decrypt a ".aes" file. */
+/** AES-256 tab: encrypt any file (up to 100 MB) or decrypt a ".aes" file. */
 @Composable
 fun AesTab(vm: AppViewModel, header: @Composable () -> Unit) {
     val g = G
@@ -135,7 +135,7 @@ fun AesTab(vm: AppViewModel, header: @Composable () -> Unit) {
         ) {
             OptionCard("1. Choose a file") {
                 Text(
-                    file?.let { it.name + "  ·  " + formatSize(it.length()) } ?: "Any file type, up to 30 MB. Choose a .aes file to decrypt it.",
+                    file?.let { it.name + "  ·  " + formatSize(it.length()) } ?: "Any file type, up to 100 MB. Choose a .aes file to decrypt it.",
                     color = g.sub, fontSize = 14.sp
                 )
                 Spacer(Modifier.height(10.dp))
